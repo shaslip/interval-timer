@@ -25,6 +25,7 @@ public class SavedWorkout {
 
     private int id;
     private String name;
+    private long startTime;
     private long workoutTime;
     private long restTime;
     private int sets;
@@ -35,6 +36,7 @@ public class SavedWorkout {
 
     public SavedWorkout() {
         this.name = "";
+        this.startTime = 0;
         this.workoutTime = 60;
         this.restTime = 30;
         this.sets = 6;
@@ -47,8 +49,16 @@ public class SavedWorkout {
     public SavedWorkout(int id, String name, long workoutTime, long restTime, int sets,
                         boolean isBlockPeriodization, long blockPeriodizationTime,
                         int blockPeriodizationSets, int sortOrder) {
+        this(id, name, 0, workoutTime, restTime, sets,
+                isBlockPeriodization, blockPeriodizationTime, blockPeriodizationSets, sortOrder);
+    }
+
+    public SavedWorkout(int id, String name, long startTime, long workoutTime, long restTime, int sets,
+                        boolean isBlockPeriodization, long blockPeriodizationTime,
+                        int blockPeriodizationSets, int sortOrder) {
         this.id = id;
         this.name = name != null ? name : "";
+        this.startTime = Math.max(0, startTime);
         this.workoutTime = workoutTime;
         this.restTime = restTime;
         this.sets = sets;
@@ -76,6 +86,14 @@ public class SavedWorkout {
 
     public void setName(String name) {
         this.name = name != null ? name : "";
+    }
+
+    public long getStartTime() {
+        return startTime;
+    }
+
+    public void setStartTime(long startTime) {
+        this.startTime = Math.max(0, startTime);
     }
 
     public long getWorkoutTime() {
@@ -136,13 +154,17 @@ public class SavedWorkout {
 
     public long getTotalDurationSeconds() {
         return TimeFormatUtil.computeTotalWorkoutSeconds(
-                sets, workoutTime, restTime,
+                startTime, sets, workoutTime, restTime,
                 isBlockPeriodization, blockPeriodizationTime, blockPeriodizationSets
         );
     }
 
     public String getFormattedTotalDuration() {
         return TimeFormatUtil.formatCompact(getTotalDurationSeconds());
+    }
+
+    public String getFormattedStartTime() {
+        return TimeFormatUtil.formatCompact(startTime);
     }
 
     public String getFormattedWorkTime() {
@@ -154,7 +176,7 @@ public class SavedWorkout {
     }
 
     public String toShareSummary() {
-        return String.format(
+        String base = String.format(
                 Locale.US,
                 "%s (%s)\nSETS  %dx\nWORK  %s\nREST  %s",
                 name,
@@ -163,5 +185,9 @@ public class SavedWorkout {
                 getFormattedWorkTime(),
                 getFormattedRestTime()
         );
+        if (startTime > 0) {
+            return base + String.format(Locale.US, "\nSTART IN  %s", getFormattedStartTime());
+        }
+        return base;
     }
 }

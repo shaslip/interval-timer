@@ -222,6 +222,7 @@
     <string name="label_sets">SETS</string>
     <string name="label_work">WORK</string>
     <string name="label_rest">REST</string>
+    <string name="label_start_in">START IN</string>
     <string name="action_save_upper">SAVE</string>
     <string name="action_start_upper">START</string>
     <string name="your_presets_title">YOUR PRESETS</string>
@@ -241,5 +242,13 @@
     <string name="menu_share">Share</string>
     <string name="pref_quickstart_expanded" translatable="false">org.secuso.privacyfriendlytraining.pref.quickstart_expanded</string>
     <string name="pref_timer_periodization_enabled" translatable="false">org.secuso.privacyfriendlytraining.pref.timer_periodization_enabled</string>
+    <string name="pref_timer_start" translatable="false">org.secuso.privacyfriendlytraining.pref.timer_start</string>
+    <string name="pref_overlay_permission_prompted" translatable="false">org.secuso.privacyfriendlytraining.pref.overlay_permission_prompted</string>
+    <string name="menu_floating_popup">Floating Background Popup</string>
+    <string name="overlay_permission_title">Enable Floating Timer Banner?</string>
+    <string name="overlay_permission_message">Allow \"Display over other apps\" so phase changes show a full-color 10-second floating popup banner while the app is in the background.</string>
+    <string name="overlay_permission_enable">Enable</string>
+    <string name="overlay_permission_skip">Not now</string>
+    <string name="overlay_permission_already_enabled">Floating background popup is enabled</string>
 
 </resources>

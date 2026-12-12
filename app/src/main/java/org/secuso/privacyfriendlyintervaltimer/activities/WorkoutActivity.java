@@ -120,7 +120,8 @@ public class WorkoutActivity extends AppCompatActivity {
         }
 
         // Set the gui to workout gui colors if start timer wasn't enabled
-        setPhaseGuiColors(isStartTimerEnabled(this)
+        boolean hasStartTimer = getIntent() != null && getIntent().getBooleanExtra("has_start_timer", false);
+        setPhaseGuiColors(hasStartTimer
                 ? getString(R.string.workout_headline_start_timer)
                 : getString(R.string.workout_headline_workout));
 

@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
 import android.media.MediaPlayer;
 import android.os.Binder;
 import android.os.Build;
@@ -28,6 +29,7 @@ import org.secuso.privacyfriendlyintervaltimer.IntervalTimerApp;
 import org.secuso.privacyfriendlyintervaltimer.R;
 import org.secuso.privacyfriendlyintervaltimer.activities.WorkoutActivity;
 import org.secuso.privacyfriendlyintervaltimer.database.PFASQLiteHelper;
+import org.secuso.privacyfriendlyintervaltimer.helpers.PhasePopupOverlayManager;
 import org.secuso.privacyfriendlyintervaltimer.helpers.TimeFormatUtil;
 import org.secuso.privacyfriendlyintervaltimer.models.WorkoutSessionData;
 
@@ -95,14 +97,13 @@ public class TimerService extends Service {
     private NotificationManager notiManager = null;
     private boolean isAppInBackground = false;
     private boolean isPopupVisible = false;
+    private boolean isForegroundActive = false;
+    private PhasePopupOverlayManager overlayManager = null;
     private final Handler popupHandler = new Handler();
     private final Runnable autoDismissPopupRunnable = new Runnable() {
         @Override
         public void run() {
-            isPopupVisible = false;
-            if (notiManager != null) {
-                notiManager.cancel(NOTIFICATION_ID);
-            }
+            dismissPhasePopup();
         }
     };
 
@@ -131,6 +132,34 @@ public class TimerService extends Service {
 
         notiBuilder = new NotificationCompat.Builder(this, IntervalTimerApp.POPUP_CHANNEL_ID);
         notiManager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        overlayManager = new PhasePopupOverlayManager(this, new PhasePopupOverlayManager.Callback() {
+            @Override
+            public void onTogglePauseClicked() {
+                if (!currentTitle.equals(getString(R.string.workout_headline_done)) && !isCancelAlert) {
+                    int secondsUntilFinished = (int) Math.ceil(savedTime / 1000.0);
+                    if (isPaused) {
+                        resumeTimer();
+                    } else {
+                        pauseTimer();
+                    }
+                    schedulePopupAutoDismiss();
+                    updateNotification(secondsUntilFinished, false);
+                }
+            }
+
+            @Override
+            public void onDismissClicked() {
+                dismissPhasePopup();
+            }
+
+            @Override
+            public void onBannerClicked() {
+                dismissPhasePopup();
+                Intent openIntent = new Intent(TimerService.this, WorkoutActivity.class);
+                openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                startActivity(openIntent);
+            }
+        });
     }
 
     private final BroadcastReceiver notificationReceiver = new BroadcastReceiver() {
@@ -176,6 +205,8 @@ public class TimerService extends Service {
         if(restTimer != null){
             restTimer.cancel();
         }
+        dismissPhasePopup();
+        stopForegroundCompat();
         saveStatistics();
         unregisterReceiver(notificationReceiver);
         super.onDestroy();
@@ -655,9 +686,63 @@ public class TimerService extends Service {
     private void dismissPhasePopup() {
         isPopupVisible = false;
         popupHandler.removeCallbacks(autoDismissPopupRunnable);
+        if (overlayManager != null) {
+            overlayManager.dismiss();
+        }
+        stopForegroundCompat();
         if (notiManager != null) {
             notiManager.cancel(NOTIFICATION_ID);
         }
+    }
+
+    private void startForegroundCompat(Notification notification) {
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(NOTIFICATION_ID, notification);
+            }
+            isForegroundActive = true;
+        } catch (Exception e) {
+            if (notiManager != null) {
+                notiManager.notify(NOTIFICATION_ID, notification);
+            }
+        }
+    }
+
+    private void stopForegroundCompat() {
+        if (isForegroundActive) {
+            try {
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
+            } catch (Exception ignored) {
+            }
+            isForegroundActive = false;
+        }
+    }
+
+    private int resolveBannerDrawableRes() {
+        if (currentTitle.equals(getString(R.string.workout_headline_workout))) {
+            return R.drawable.bg_popup_banner_work;
+        } else if (currentTitle.equals(getString(R.string.workout_headline_start_timer))) {
+            return R.drawable.bg_popup_banner_prep;
+        }
+        return R.drawable.bg_popup_banner_rest;
+    }
+
+    private int resolveBannerColorRes() {
+        if (currentTitle.equals(getString(R.string.workout_headline_workout))) {
+            return R.color.workout_active_green;
+        } else if (currentTitle.equals(getString(R.string.workout_headline_start_timer))) {
+            return R.color.workout_prep_blue;
+        }
+        return R.color.workout_rest_amber;
+    }
+
+    private String formatBannerText(int timeSeconds) {
+        int remainingSets = sets > 0 ? Math.max(1, sets - currentSet + 1) : 1;
+        boolean isDone = currentTitle.equals(getString(R.string.workout_headline_done));
+        return isDone ? currentTitle : "[" + remainingSets + "] - " + TimeFormatUtil.formatCompact(timeSeconds);
     }
 
     private void triggerPhasePopup(int timeSeconds) {
@@ -679,6 +764,10 @@ public class TimerService extends Service {
     }
 
     public Notification buildNotification(int time, boolean alertFresh) {
+        return buildNotification(time, alertFresh, false);
+    }
+
+    public Notification buildNotification(int time, boolean alertFresh, boolean silentChannel) {
         Intent intent = new Intent(this, WorkoutActivity.class);
         intent.setAction(Intent.ACTION_MAIN);
         intent.addCategory(Intent.CATEGORY_LAUNCHER);
@@ -695,9 +784,8 @@ public class TimerService extends Service {
         PendingIntent swipedPendingIntent = PendingIntent.getBroadcast(this, 6, swipedIntent, PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         notiBuilder.setContentIntent(pendingIntent);
 
-        int remainingSets = sets > 0 ? Math.max(1, sets - currentSet + 1) : 1;
         boolean isDone = currentTitle.equals(getString(R.string.workout_headline_done));
-        String bannerText = isDone ? currentTitle : "[" + remainingSets + "] - " + TimeFormatUtil.formatCompact(time);
+        String bannerText = formatBannerText(time);
 
         String message = "";
         message = currentTitle;
@@ -718,33 +806,25 @@ public class TimerService extends Service {
 //
 //        notificationView.setOnClickPendingIntent(R.id.notification_button, buttonPendingIntent);
 
-
-        int bannerBgRes = currentTitle.equals(getString(R.string.workout_headline_workout))
-                ? R.drawable.bg_popup_banner_work
-                : (currentTitle.equals(getString(R.string.workout_headline_start_timer))
-                        ? R.drawable.bg_popup_banner_prep
-                        : R.drawable.bg_popup_banner_rest);
-        int bannerColorRes = currentTitle.equals(getString(R.string.workout_headline_workout))
-                ? R.color.workout_active_green
-                : (currentTitle.equals(getString(R.string.workout_headline_start_timer))
-                        ? R.color.workout_prep_blue
-                        : R.color.workout_rest_amber);
+        int bannerColorRes = resolveBannerColorRes();
 
         RemoteViews notificationView = new RemoteViews(getPackageName(), R.layout.workout_notification);
-        notificationView.setInt(R.id.notification_banner_root, "setBackgroundResource", bannerBgRes);
         notificationView.setTextViewText(R.id.notification_info, bannerText);
         notificationView.setImageViewResource(R.id.notification_button,
                 paused ? R.drawable.ic_play_dark_24dp : R.drawable.ic_pause_dark_24dp);
         notificationView.setOnClickPendingIntent(R.id.notification_button, buttonPendingIntent);
         notificationView.setOnClickPendingIntent(R.id.notification_close_btn, closePendingIntent);
 
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, IntervalTimerApp.POPUP_CHANNEL_ID)
+        String channelId = silentChannel ? IntervalTimerApp.CHANNEL_ID : IntervalTimerApp.POPUP_CHANNEL_ID;
+        int priority = silentChannel ? NotificationCompat.PRIORITY_LOW : NotificationCompat.PRIORITY_HIGH;
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, channelId)
                 .setColor(ContextCompat.getColor(this, bannerColorRes))
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(getString(R.string.app_name))
                 .setColorized(true)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setPriority(priority)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
                 .setOnlyAlertOnce(!alertFresh)
                 .setOngoing(false)
                 .setAutoCancel(true)
@@ -753,6 +833,7 @@ public class TimerService extends Service {
                 .setContentText(bannerText)
                 //.setCustomContentView(notificationView)
                 //.setCustomBigContentView(notificationView)
+                .setStyle(new NotificationCompat.DecoratedCustomViewStyle())
                 .setCustomContentView(notificationView)
                 .setCustomBigContentView(notificationView)
                 .setCustomHeadsUpContentView(notificationView)
@@ -771,14 +852,23 @@ public class TimerService extends Service {
     }
 
     private void updateNotification(int time, boolean alertFresh) {
-        if (isAppInBackground && isPopupVisible && notiManager != null) {
-            if (alertFresh) {
-                notiManager.cancel(NOTIFICATION_ID);
+        if (isAppInBackground && isPopupVisible) {
+            boolean isDone = currentTitle.equals(getString(R.string.workout_headline_done));
+            boolean paused = (isPaused && !isDone);
+            if (overlayManager != null && PhasePopupOverlayManager.canDrawOverlays(this)) {
+                overlayManager.showOrUpdate(formatBannerText(time), resolveBannerDrawableRes(), paused);
+                Notification quietFg = buildNotification(time, false, true);
+                startForegroundCompat(quietFg);
+            } else {
+                if (alertFresh && notiManager != null) {
+                    stopForegroundCompat();
+                    notiManager.cancel(NOTIFICATION_ID);
+                }
+                Notification notification = buildNotification(time, alertFresh, false);
+                startForegroundCompat(notification);
             }
-            Notification notification = buildNotification(time, alertFresh);
-            notiManager.notify(NOTIFICATION_ID, notification);
-        } else if (!isAppInBackground && notiManager != null) {
-            notiManager.cancel(NOTIFICATION_ID);
+        } else if (!isAppInBackground) {
+            dismissPhasePopup();
         }
     }
 

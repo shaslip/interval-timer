@@ -39,7 +39,7 @@ import java.util.List;
 
 public class PFASQLiteHelper extends SQLiteOpenHelper {
 
-    private static final int DATABASE_VERSION = 2;
+    private static final int DATABASE_VERSION = 3;
 
     /**
      * Use the following pattern for the name of the database
@@ -59,6 +59,7 @@ public class PFASQLiteHelper extends SQLiteOpenHelper {
 
     // Columns for SAVED_WORKOUT
     private static final String KEY_PRESET_NAME = "name";
+    private static final String KEY_START_TIME = "startTime";
     private static final String KEY_REST_TIME = "restTime";
     private static final String KEY_SETS = "sets";
     private static final String KEY_IS_BLOCK_PERIODIZATION = "isBlockPeriodization";
@@ -75,6 +76,7 @@ public class PFASQLiteHelper extends SQLiteOpenHelper {
                 "(" +
                 KEY_ID + " INTEGER PRIMARY KEY AUTOINCREMENT," +
                 KEY_PRESET_NAME + " TEXT NOT NULL," +
+                KEY_START_TIME + " INTEGER DEFAULT 0," +
                 KEY_WORKOUT_TIME + " INTEGER NOT NULL," +
                 KEY_REST_TIME + " INTEGER NOT NULL," +
                 KEY_SETS + " INTEGER NOT NULL," +
@@ -106,6 +108,8 @@ public class PFASQLiteHelper extends SQLiteOpenHelper {
     public void onUpgrade(SQLiteDatabase sqLiteDatabase, int oldVersion, int newVersion) {
         if (oldVersion < 2) {
             createSavedWorkoutTable(sqLiteDatabase);
+        } else if (oldVersion < 3) {
+            sqLiteDatabase.execSQL("ALTER TABLE " + TABLE_SAVED_WORKOUT + " ADD COLUMN " + KEY_START_TIME + " INTEGER DEFAULT 0;");
         }
     }
 
@@ -267,6 +271,7 @@ public class PFASQLiteHelper extends SQLiteOpenHelper {
 
         ContentValues values = new ContentValues();
         values.put(KEY_PRESET_NAME, workout.getName());
+        values.put(KEY_START_TIME, workout.getStartTime());
         values.put(KEY_WORKOUT_TIME, workout.getWorkoutTime());
         values.put(KEY_REST_TIME, workout.getRestTime());
         values.put(KEY_SETS, workout.getSets());
@@ -293,6 +298,7 @@ public class PFASQLiteHelper extends SQLiteOpenHelper {
                 new String[]{
                         KEY_ID,
                         KEY_PRESET_NAME,
+                        KEY_START_TIME,
                         KEY_WORKOUT_TIME,
                         KEY_REST_TIME,
                         KEY_SETS,
@@ -313,11 +319,12 @@ public class PFASQLiteHelper extends SQLiteOpenHelper {
                             cursor.getString(1),
                             cursor.getLong(2),
                             cursor.getLong(3),
-                            cursor.getInt(4),
-                            cursor.getInt(5) != 0,
-                            cursor.getLong(6),
-                            cursor.getInt(7),
-                            cursor.getInt(8)
+                            cursor.getLong(4),
+                            cursor.getInt(5),
+                            cursor.getInt(6) != 0,
+                            cursor.getLong(7),
+                            cursor.getInt(8),
+                            cursor.getInt(9)
                     );
                     workouts.add(workout);
                 } while (cursor.moveToNext());
@@ -335,6 +342,7 @@ public class PFASQLiteHelper extends SQLiteOpenHelper {
         SQLiteDatabase database = this.getWritableDatabase();
         ContentValues values = new ContentValues();
         values.put(KEY_PRESET_NAME, workout.getName());
+        values.put(KEY_START_TIME, workout.getStartTime());
         values.put(KEY_WORKOUT_TIME, workout.getWorkoutTime());
         values.put(KEY_REST_TIME, workout.getRestTime());
         values.put(KEY_SETS, workout.getSets());

@@ -24,11 +24,13 @@ import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.PorterDuff;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.preference.PreferenceActivity;
 import android.preference.PreferenceManager;
+import android.provider.Settings;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -54,6 +56,7 @@ import org.secuso.privacyfriendlyintervaltimer.R;
 import org.secuso.privacyfriendlyintervaltimer.adapters.SavedWorkoutsAdapter;
 import org.secuso.privacyfriendlyintervaltimer.database.PFASQLiteHelper;
 import org.secuso.privacyfriendlyintervaltimer.helpers.NotificationHelper;
+import org.secuso.privacyfriendlyintervaltimer.helpers.PhasePopupOverlayManager;
 import org.secuso.privacyfriendlyintervaltimer.helpers.TimeFormatUtil;
 import org.secuso.privacyfriendlyintervaltimer.models.SavedWorkout;
 import org.secuso.privacyfriendlyintervaltimer.services.TimerService;
@@ -81,6 +84,7 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
 
 
     // Default values for the timers
+    private final int startTimeDefault = 0;
     private final int workoutTimeDefault = 60;
     private final int restTimeDefault = 30;
     private final int setsDefault = 6;
@@ -100,12 +104,13 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
     private int blockPeriodizationSets = 0;
 
     // Timer values
-    private final long startTime = 10; // Starttimer 10 sec
+    private long startTime = 0; // Starttimer default 0 sec (jump right into workout)
     private long workoutTime = 0;
     private long restTime = 0;
     private int sets = 0;
 
     // GUI text & Quickstart collapsible views
+    private EditText startInIntervalText = null;
     private EditText workoutIntervalText = null;
     private EditText restIntervalText = null;
     private EditText setsText = null;
@@ -144,9 +149,13 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
         setDefaultTimerValues();
 
         //Set the GUI text
+        this.startInIntervalText = (EditText) this.findViewById(R.id.main_start_in_time);
         this.workoutIntervalText = (EditText) this.findViewById(R.id.main_workout_interval_time);
         this.restIntervalText = (EditText) this.findViewById(R.id.main_rest_interval_time);
         this.setsText = (EditText) this.findViewById(R.id.main_sets_amount);
+        if (this.startInIntervalText != null) {
+            this.startInIntervalText.setText(formatTime(startTime));
+        }
         this.workoutIntervalText.setText(formatTime(workoutTime));
         this.restIntervalText.setText(formatTime(restTime));
         this.setsText.setText(Integer.toString(sets));
@@ -204,6 +213,9 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
         int id = item.getItemId();
         if (id == R.id.action_block_periodization) {
             buildBlockAlert().show();
+            return true;
+        } else if (id == R.id.action_floating_popup) {
+            openOverlayPermissionSettingsOrConfirm();
             return true;
         } else if (id == R.id.action_open_statistics) {
             startActivity(new Intent(this, StatisticsActivity.class));
@@ -272,6 +284,7 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
                     SavedWorkout quickWorkout = new SavedWorkout(
                             0,
                             getString(R.string.quickstart_title),
+                            startTime,
                             workoutTime,
                             restTime,
                             sets,
@@ -280,7 +293,7 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
                             blockPeriodizationSets,
                             0
                     );
-                    launchWorkout(quickWorkout);
+                    maybePromptOverlayThenLaunch(quickWorkout);
                 }
                 break;
             default:
@@ -433,6 +446,7 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
      */
     private void setDefaultTimerValues(){
         if(settings != null ) {
+            this.startTime = settings.getInt(this.getString(R.string.pref_timer_start), startTimeDefault);
             this.workoutTime = settings.getInt(this.getString(R.string.pref_timer_workout), workoutTimeDefault);
             this.restTime = settings.getInt(this.getString(R.string.pref_timer_rest), restTimeDefault);
             this.sets = settings.getInt(this.getString(R.string.pref_timer_set), setsDefault);
@@ -442,6 +456,7 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
             this.isQuickstartExpanded = settings.getBoolean(this.getString(R.string.pref_quickstart_expanded), true);
         }
         else {
+            this.startTime = startTimeDefault;
             this.workoutTime = workoutTimeDefault;
             this.restTime = restTimeDefault;
             this.sets = setsDefault;
@@ -530,6 +545,8 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
         bindTimeStepperButton(findViewById(R.id.quickstart_work_plus), workoutIntervalText, 1, 1, true);
         bindTimeStepperButton(findViewById(R.id.quickstart_rest_minus), restIntervalText, -1, 0, true);
         bindTimeStepperButton(findViewById(R.id.quickstart_rest_plus), restIntervalText, 1, 0, true);
+        bindTimeStepperButton(findViewById(R.id.quickstart_start_in_minus), startInIntervalText, -1, 0, true);
+        bindTimeStepperButton(findViewById(R.id.quickstart_start_in_plus), startInIntervalText, 1, 0, true);
     }
 
     private void applyQuickstartExpandedState() {
@@ -602,6 +619,9 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
             } else if (targetField == restIntervalText) {
                 restTime = updated;
                 settings.edit().putInt(getString(R.string.pref_timer_rest), (int) restTime).apply();
+            } else if (targetField == startInIntervalText) {
+                startTime = updated;
+                settings.edit().putInt(getString(R.string.pref_timer_start), (int) startTime).apply();
             }
         }
     }
@@ -658,6 +678,17 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
             parseFail = true;
         }
 
+        EditText startInText = (EditText) findViewById(R.id.main_start_in_time);
+        if (startInText != null) {
+            try {
+                this.startTime = parseTime(startInText.getText().toString());
+                startInText.setText(formatTime(this.startTime));
+            } catch (Exception e) {
+                startInText.setError("Enter a time in the format mm:ss");
+                parseFail = true;
+            }
+        }
+
         EditText setsField = (EditText) findViewById(R.id.main_sets_amount);
         String setsValue = setsField.getText().toString().trim();
         if (!setsValue.matches(setsVerificationPattern)) {
@@ -683,6 +714,7 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
     private void saveQuickstartPreferences() {
         if (this.settings != null) {
             SharedPreferences.Editor editor = this.settings.edit();
+            editor.putInt(getString(R.string.pref_timer_start), (int) this.startTime);
             editor.putInt(getString(R.string.pref_timer_workout), (int) this.workoutTime);
             editor.putInt(getString(R.string.pref_timer_rest), (int) this.restTime);
             editor.putInt(getString(R.string.pref_timer_set), this.sets);
@@ -691,6 +723,44 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
             editor.putInt(getString(R.string.pref_timer_periodization_set), this.blockPeriodizationSets);
             editor.apply();
         }
+    }
+
+    private void openOverlayPermissionSettingsOrConfirm() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !PhasePopupOverlayManager.canDrawOverlays(this)) {
+            Intent overlayIntent = new Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())
+            );
+            startActivity(overlayIntent);
+        } else {
+            Toast.makeText(this, R.string.overlay_permission_already_enabled, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void maybePromptOverlayThenLaunch(final SavedWorkout workout) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                && !PhasePopupOverlayManager.canDrawOverlays(this)
+                && !settings.getBoolean(getString(R.string.pref_overlay_permission_prompted), false)) {
+            settings.edit().putBoolean(getString(R.string.pref_overlay_permission_prompted), true).apply();
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.overlay_permission_title)
+                    .setMessage(R.string.overlay_permission_message)
+                    .setPositiveButton(R.string.overlay_permission_enable, new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            openOverlayPermissionSettingsOrConfirm();
+                        }
+                    })
+                    .setNegativeButton(R.string.overlay_permission_skip, new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            launchWorkout(workout);
+                        }
+                    })
+                    .show();
+            return;
+        }
+        launchWorkout(workout);
     }
 
     private void launchWorkout(SavedWorkout workout) {
@@ -702,7 +772,7 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
             return;
         }
 
-        long initialCountdown = isStartTimerEnabled(this) ? startTime : 0;
+        long initialCountdown = Math.max(0, workout.getStartTime());
         timerService.startWorkout(
                 workout.getWorkoutTime(),
                 workout.getRestTime(),
@@ -713,6 +783,7 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
                 workout.getBlockPeriodizationSets()
         );
         intent = new Intent(this, WorkoutActivity.class);
+        intent.putExtra("has_start_timer", initialCountdown > 0);
         this.startActivity(intent);
     }
 
@@ -722,7 +793,10 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
         final EditText setsInput = (EditText) dialogView.findViewById(R.id.dialog_preset_sets);
         final EditText workInput = (EditText) dialogView.findViewById(R.id.dialog_preset_work);
         final EditText restInput = (EditText) dialogView.findViewById(R.id.dialog_preset_rest);
+        final EditText startInInput = (EditText) dialogView.findViewById(R.id.dialog_preset_start_in);
 
+        long initialStartIn = existingPreset != null ? existingPreset.getStartTime()
+                : (fromQuickstart ? startTime : 0);
         long initialWork = existingPreset != null ? existingPreset.getWorkoutTime()
                 : (fromQuickstart ? workoutTime : 35);
         long initialRest = existingPreset != null ? existingPreset.getRestTime()
@@ -737,6 +811,7 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
         setsInput.setText(Integer.toString(initialSets));
         workInput.setText(formatTime(initialWork));
         restInput.setText(formatTime(initialRest));
+        startInInput.setText(formatTime(initialStartIn));
 
         bindStepperButton(dialogView.findViewById(R.id.dialog_sets_minus), setsInput, -1, false);
         bindStepperButton(dialogView.findViewById(R.id.dialog_sets_plus), setsInput, 1, false);
@@ -744,6 +819,8 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
         bindTimeStepperButton(dialogView.findViewById(R.id.dialog_work_plus), workInput, 1, 1, false);
         bindTimeStepperButton(dialogView.findViewById(R.id.dialog_rest_minus), restInput, -1, 0, false);
         bindTimeStepperButton(dialogView.findViewById(R.id.dialog_rest_plus), restInput, 1, 0, false);
+        bindTimeStepperButton(dialogView.findViewById(R.id.dialog_start_in_minus), startInInput, -1, 0, false);
+        bindTimeStepperButton(dialogView.findViewById(R.id.dialog_start_in_plus), startInInput, 1, 0, false);
 
         int titleRes = existingPreset != null
                 ? R.string.dialog_edit_preset_title
@@ -760,13 +837,14 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                savePresetFromDialog(dialog, existingPreset, fromQuickstart, nameInput, setsInput, workInput, restInput);
+                savePresetFromDialog(dialog, existingPreset, fromQuickstart, nameInput, setsInput, workInput, restInput, startInInput);
             }
         });
     }
 
     private void savePresetFromDialog(AlertDialog dialog, SavedWorkout existingPreset, boolean fromQuickstart,
-                                      EditText nameInput, EditText setsInput, EditText workInput, EditText restInput) {
+                                      EditText nameInput, EditText setsInput, EditText workInput, EditText restInput,
+                                      EditText startInInput) {
         String name = nameInput.getText().toString().trim();
         if (name.isEmpty()) {
             nameInput.setError(getString(R.string.preset_name_required));
@@ -805,10 +883,19 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
             return;
         }
 
+        int parsedStartIn;
+        try {
+            parsedStartIn = parseTime(startInInput.getText().toString());
+        } catch (Exception e) {
+            startInInput.setError("Enter a time in the format mm:ss");
+            return;
+        }
+
         if (existingPreset == null) {
             SavedWorkout created = new SavedWorkout(
                     0,
                     name,
+                    parsedStartIn,
                     parsedWork,
                     parsedRest,
                     parsedSets,
@@ -820,6 +907,7 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
             database.addSavedWorkout(created);
         } else {
             existingPreset.setName(name);
+            existingPreset.setStartTime(parsedStartIn);
             existingPreset.setSets(parsedSets);
             existingPreset.setWorkoutTime(parsedWork);
             existingPreset.setRestTime(parsedRest);
@@ -832,6 +920,7 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
     }
 
     private void applyPresetToQuickstartFields(SavedWorkout preset) {
+        this.startTime = preset.getStartTime();
         this.workoutTime = preset.getWorkoutTime();
         this.restTime = preset.getRestTime();
         this.sets = preset.getSets();
@@ -839,6 +928,10 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
         this.blockPeriodizationTime = preset.getBlockPeriodizationTime();
         this.blockPeriodizationSets = preset.getBlockPeriodizationSets();
 
+        if (startInIntervalText != null) {
+            startInIntervalText.setError(null);
+            startInIntervalText.setText(formatTime(this.startTime));
+        }
         if (workoutIntervalText != null) {
             workoutIntervalText.setError(null);
             workoutIntervalText.setText(formatTime(this.workoutTime));
@@ -857,7 +950,7 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
     @Override
     public void onStartPreset(SavedWorkout workout) {
         applyPresetToQuickstartFields(workout);
-        launchWorkout(workout);
+        maybePromptOverlayThenLaunch(workout);
     }
 
     @Override
@@ -881,6 +974,7 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
         SavedWorkout copy = new SavedWorkout(
                 0,
                 workout.getName() + " (Copy)",
+                workout.getStartTime(),
                 workout.getWorkoutTime(),
                 workout.getRestTime(),
                 workout.getSets(),

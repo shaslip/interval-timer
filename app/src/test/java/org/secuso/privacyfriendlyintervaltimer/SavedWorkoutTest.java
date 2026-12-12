@@ -71,4 +71,22 @@ public class SavedWorkoutTest {
         assertTrue(blockPreset.toShareSummary().contains("Circuit (03:20)"));
         assertTrue(blockPreset.toShareSummary().contains("SETS  4x"));
     }
+
+    @Test
+    public void savedWorkout_supportsZeroDefaultAndCustomStartInCountdown() {
+        // Default startTime is 0 (jumps straight into WORK without START IN line in share summary)
+        SavedWorkout immediate = new SavedWorkout("Quick", 35, 25, 11);
+        assertEquals(0L, immediate.getStartTime());
+        assertEquals(635L, immediate.getTotalDurationSeconds());
+        assertEquals("10:35", immediate.getFormattedTotalDuration());
+        assertTrue(!immediate.toShareSummary().contains("START IN"));
+
+        // Custom 5-second START IN countdown adds 5s to total duration and includes START IN in share summary
+        SavedWorkout withPrep = new SavedWorkout(2, "WithPrep", 5, 35, 25, 11, false, 90, 1, 2);
+        assertEquals(5L, withPrep.getStartTime());
+        assertEquals("00:05", withPrep.getFormattedStartTime());
+        assertEquals(640L, withPrep.getTotalDurationSeconds());
+        assertEquals("10:40", withPrep.getFormattedTotalDuration());
+        assertTrue(withPrep.toShareSummary().contains("START IN  00:05"));
+    }
 }

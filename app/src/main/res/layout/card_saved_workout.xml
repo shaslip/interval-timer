@@ -59,6 +59,15 @@
                 android:textColor="@color/preset_text_primary" android:textSize="16sp" />
         </LinearLayout>
 
+        <LinearLayout android:id="@+id/preset_start_in_row" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="6dp"
+            android:orientation="horizontal" android:visibility="gone">
+            <TextView android:layout_width="86dp" android:layout_height="wrap_content"
+                android:text="@string/label_start_in" android:textColor="@color/preset_text_primary" android:textSize="16sp" />
+            <TextView android:id="@+id/preset_start_in_value" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:textColor="@color/preset_text_primary" android:textSize="16sp" />
+        </LinearLayout>
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

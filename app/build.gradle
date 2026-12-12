@@ -9,8 +9,8 @@ android {
         applicationId "org.secuso.privacyfriendlyintervaltimer"
         minSdkVersion 21
         targetSdkVersion 34
-        versionCode 101
-        versionName "1.4.0"
+        versionCode 102
+        versionName "1.4.1"
     }
     signingConfigs {
         release {

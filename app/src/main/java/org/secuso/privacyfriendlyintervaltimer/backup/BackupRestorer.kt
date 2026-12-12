@@ -84,8 +84,10 @@ class BackupRestorer : IBackupRestorer {
                 "org.secuso.privacyfriendlytraining.pref.voicehalftime",
                 "org.secuso.privacyfriendlytraining.pref.sounds_muted",
                 "org.secuso.privacyfriendlytraining.pref.quickstart_expanded",
+                "org.secuso.privacyfriendlytraining.pref.overlay_permission_prompted",
                 "org.secuso.privacyfriendlytraining.pref.timer_periodization_enabled",
                 "org.secuso.privacyfriendlytraining.pref_keep_screen_on_switch_enabled" -> preferences.putBoolean(name, reader.nextBoolean())
+                "org.secuso.privacyfriendlytraining.pref.timer_start",
                 "org.secuso.privacyfriendlytraining.pref.timer_workout",
                 "org.secuso.privacyfriendlytraining.pref.timer_rest",
                 "org.secuso.privacyfriendlytraining.pref.timer_set",

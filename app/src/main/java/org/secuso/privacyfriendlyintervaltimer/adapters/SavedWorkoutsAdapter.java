@@ -92,6 +92,14 @@ public class SavedWorkoutsAdapter extends RecyclerView.Adapter<SavedWorkoutsAdap
         holder.setsValueText.setText(String.format(Locale.US, "%dx", workout.getSets()));
         holder.workValueText.setText(workout.getFormattedWorkTime());
         holder.restValueText.setText(workout.getFormattedRestTime());
+        if (holder.startInRow != null && holder.startInValueText != null) {
+            if (workout.getStartTime() > 0) {
+                holder.startInRow.setVisibility(View.VISIBLE);
+                holder.startInValueText.setText(workout.getFormattedStartTime());
+            } else {
+                holder.startInRow.setVisibility(View.GONE);
+            }
+        }
 
         holder.editModeActions.setVisibility(editMode ? View.VISIBLE : View.GONE);
         holder.moveUpButton.setAlpha(position > 0 ? 1.0f : 0.3f);
@@ -113,6 +121,8 @@ public class SavedWorkoutsAdapter extends RecyclerView.Adapter<SavedWorkoutsAdap
         final TextView setsValueText;
         final TextView workValueText;
         final TextView restValueText;
+        final View startInRow;
+        final TextView startInValueText;
         final ImageButton moreButton;
         final ImageButton shareButton;
         final LinearLayout editModeActions;
@@ -128,6 +138,8 @@ public class SavedWorkoutsAdapter extends RecyclerView.Adapter<SavedWorkoutsAdap
             setsValueText = itemView.findViewById(R.id.preset_sets_value);
             workValueText = itemView.findViewById(R.id.preset_work_value);
             restValueText = itemView.findViewById(R.id.preset_rest_value);
+            startInRow = itemView.findViewById(R.id.preset_start_in_row);
+            startInValueText = itemView.findViewById(R.id.preset_start_in_value);
             moreButton = itemView.findViewById(R.id.preset_btn_more);
             shareButton = itemView.findViewById(R.id.preset_btn_share);
             editModeActions = itemView.findViewById(R.id.preset_edit_mode_actions);

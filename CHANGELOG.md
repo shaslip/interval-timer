@@ -1,5 +1,13 @@
 # Changelog
 
+<a id="v1.4.1"></a>
+## [Interval Timer (Privacy Friendly) v1.4.1] - 2026-12-11
+
+### Changed & Fixed
+- Added configurable `START IN` (`[-] 00 : 00 [+]`) stepper on Quickstart and per-preset in Add/Edit Preset, defaulting to `00 : 00` so workouts jump immediately into `WORK` unless a start countdown is set.
+- Added full-color 10-second floating top phase-change banner overlay (`SYSTEM_ALERT_WINDOW`) with swipe-to-dismiss, Pause/Resume, and Close controls (and cleaned up the fallback foreground notification to remove duplicate icons and fill 100% of the card background).
+
+
 <a id="v1.4.0"></a>
 ## [Interval Timer (Privacy Friendly) v1.4.0] - 2026-12-11
 

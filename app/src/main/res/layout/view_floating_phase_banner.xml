@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingLeft="14dp"
+    android:paddingTop="8dp"
+    android:paddingRight="14dp"
+    android:paddingBottom="8dp">
+
+    <RelativeLayout
+        android:id="@+id/overlay_banner_card"
+        android:layout_width="match_parent"
+        android:layout_height="96dp"
+        android:background="@drawable/bg_popup_banner_work"
+        android:elevation="8dp"
+        android:paddingLeft="16dp"
+        android:paddingTop="12dp"
+        android:paddingRight="16dp"
+        android:paddingBottom="12dp">
+
+        <RelativeLayout
+            android:id="@+id/overlay_icon_badge"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_alignParentStart="true"
+            android:layout_alignParentLeft="true"
+            android:layout_alignParentTop="true"
+            android:background="@drawable/bg_circle_white">
+
+            <ImageView
+                android:id="@+id/overlay_icon"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_centerInParent="true"
+                android:src="@mipmap/ic_launcher" />
+        </RelativeLayout>
+
+        <ImageView
+            android:id="@+id/overlay_btn_close"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:layout_alignParentEnd="true"
+            android:layout_alignParentRight="true"
+            android:layout_centerVertical="true"
+            android:padding="8dp"
+            android:src="@drawable/ic_close_dark_24dp" />
+
+        <ImageView
+            android:id="@+id/overlay_btn_pause"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:layout_centerVertical="true"
+            android:layout_marginEnd="10dp"
+            android:layout_marginRight="10dp"
+            android:layout_toStartOf="@+id/overlay_btn_close"
+            android:layout_toLeftOf="@+id/overlay_btn_close"
+            android:padding="8dp"
+            android:src="@drawable/ic_pause_dark_24dp" />
+
+        <TextView
+            android:id="@+id/overlay_banner_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_centerVertical="true"
+            android:layout_toStartOf="@+id/overlay_btn_pause"
+            android:layout_toLeftOf="@+id/overlay_btn_pause"
+            android:layout_toEndOf="@+id/overlay_icon_badge"
+            android:layout_toRightOf="@+id/overlay_icon_badge"
+            android:gravity="center"
+            android:singleLine="true"
+            android:text="[11] - 00:35"
+            android:textColor="#1E1E1E"
+            android:textSize="21sp"
+            android:textStyle="bold" />
+
+    </RelativeLayout>
+</FrameLayout>

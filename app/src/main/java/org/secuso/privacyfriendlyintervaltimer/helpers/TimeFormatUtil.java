@@ -99,14 +99,30 @@ public final class TimeFormatUtil {
             long blockPeriodizationTime,
             int blockPeriodizationSets
     ) {
+        return computeTotalWorkoutSeconds(
+                0, sets, workSeconds, restSeconds,
+                isBlockPeriodization, blockPeriodizationTime, blockPeriodizationSets
+        );
+    }
+
+    public static long computeTotalWorkoutSeconds(
+            long startSeconds,
+            int sets,
+            long workSeconds,
+            long restSeconds,
+            boolean isBlockPeriodization,
+            long blockPeriodizationTime,
+            int blockPeriodizationSets
+    ) {
         if (sets <= 0) {
             return 0;
         }
+        long safeStart = Math.max(0, startSeconds);
         long safeWork = Math.max(0, workSeconds);
         long safeRest = Math.max(0, restSeconds);
         long safeBlockRest = Math.max(0, blockPeriodizationTime);
 
-        long total = sets * safeWork;
+        long total = safeStart + (sets * safeWork);
         for (int setIndex = 1; setIndex < sets; setIndex++) {
             if (isBlockPeriodization && blockPeriodizationSets > 0 && (setIndex % blockPeriodizationSets == 0)) {
                 total += safeBlockRest;

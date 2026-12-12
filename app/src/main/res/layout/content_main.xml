@@ -1,267 +1,70 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/main_content"
-    style="@style/AlertDialog.AppCompat"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:paddingBottom="@dimen/activity_vertical_margin"
-    android:paddingLeft="@dimen/activity_horizontal_margin"
-    android:paddingRight="@dimen/activity_horizontal_margin"
-    android:paddingTop="@dimen/activity_vertical_margin"
-    android:weightSum="1"
+    android:background="@color/home_background"
+    android:fillViewport="true"
     app:layout_behavior="@string/appbar_scrolling_view_behavior"
     tools:context="org.secuso.privacyfriendlyintervaltimer.activities.MainActivity"
     tools:showIn="@layout/app_bar_main">
 
-    <TableLayout
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="0.85">
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingLeft="10dp"
+        android:paddingTop="10dp"
+        android:paddingRight="10dp"
+        android:paddingBottom="24dp">
 
-        <TableRow
+        <include layout="@layout/view_quickstart_card" />
+
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="0.1">
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:layout_marginBottom="14dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="10dp"
+            android:paddingRight="6dp">
 
-            <TextView
-                android:id="@+id/main_text_title"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:text="@string/main_text_title"
-                android:textColor="@color/black"
-                android:textSize="28sp" />
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:text="@string/your_presets_title"
+                android:textColor="@color/preset_text_primary" android:textSize="22sp" android:textStyle="bold" />
 
-        </TableRow>
+            <ImageButton android:id="@+id/btn_edit_presets" style="@style/SimpleImageButton"
+                android:layout_width="40dp" android:layout_height="40dp" android:layout_marginEnd="14dp"
+                android:contentDescription="@string/edit" android:onClick="onClick"
+                android:padding="8dp" android:src="@drawable/ic_edit_24dp" />
 
-        <TableRow
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_weight="0.05">
-
-            <TextView
-                android:id="@+id/main_text_work_interval"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:text="@string/main_text_work_interval"
-                android:textColor="@color/black"
-                android:textSize="20sp" />
-        </TableRow>
-
-        <TableRow
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_weight="0.2">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_gravity="top"
-                android:layout_weight="1"
-                android:gravity="fill_vertical"
-                android:orientation="horizontal">
-
-                <Space
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="0.15" />
-
-                <EditText
-                    android:id="@+id/main_workout_interval_time"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="0.4"
-                    android:gravity="center"
-                    android:inputType="time"
-                    android:text="01 : 00"
-                    android:textColor="@color/black"
-                    android:textSize="24sp"
-                    android:textStyle="bold" />
-
-                <Space
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="0.15" />
-
+            <LinearLayout android:id="@+id/btn_add_preset" android:layout_width="wrap_content"
+                android:layout_height="34dp" android:background="@drawable/bg_pill_outline"
+                android:clickable="true" android:focusable="true" android:gravity="center"
+                android:onClick="onClick" android:orientation="horizontal"
+                android:paddingLeft="14dp" android:paddingRight="16dp">
+                <ImageView android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/ic_add_20dp" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp" android:letterSpacing="0.06"
+                    android:text="@string/action_add_upper" android:textColor="@color/preset_action_slate"
+                    android:textSize="13sp" android:textStyle="bold" />
             </LinearLayout>
+        </LinearLayout>
 
-        </TableRow>
+        <TextView android:id="@+id/presets_empty_view" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="8dp"
+            android:gravity="center" android:padding="20dp"
+            android:text="@string/presets_empty_hint" android:textColor="@color/preset_text_secondary"
+            android:textSize="15sp" android:visibility="gone" />
 
-        <TableRow
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/saved_workouts_recycler_view"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_weight="0.05">
+            android:layout_height="wrap_content"
+            android:nestedScrollingEnabled="false" />
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>
 
-            <TextView
-                android:id="@+id/main_text_rest_interval"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:text="@string/main_text_rest_interval"
-                android:textColor="@color/black"
-                android:textSize="20sp" />
-        </TableRow>
-
-        <TableRow
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_weight="0.2">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_gravity="top"
-                android:layout_weight="1"
-                android:gravity="fill_vertical"
-                android:orientation="horizontal">
-
-                <Space
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="0.15" />
-
-                <EditText
-                    android:id="@+id/main_rest_interval_time"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="0.4"
-                    android:gravity="center"
-                    android:inputType="time"
-                    android:text="00 : 30"
-                    android:textColor="@color/black"
-                    android:textSize="24sp"
-                    android:textStyle="bold" />
-
-                <Space
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="0.15" />
-
-            </LinearLayout>
-        </TableRow>
-
-        <TableRow
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_weight="0.05"
-            android:elevation="0dp">
-
-            <TextView
-                android:id="@+id/main_text_sets"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:text="@string/main_text_sets"
-                android:textColor="@color/black"
-                android:textSize="20sp" />
-        </TableRow>
-
-        <TableRow
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_weight="0.2">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="fill_vertical"
-                android:orientation="horizontal">
-
-                <Space
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="0.15" />
-
-                <EditText
-                    android:id="@+id/main_sets_amount"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="0.4"
-                    android:gravity="center"
-                    android:inputType="number"
-                    android:text="6"
-                    android:textColor="@color/black"
-                    android:textSize="24sp"
-                    android:textStyle="bold" />
-
-                <Space
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="0.15" />
-
-            </LinearLayout>
-        </TableRow>
-
-        <TableRow
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_weight="0.1"
-            android:gravity="center">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="horizontal">
-
-                <Space
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="0.1" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="0.8"
-                    android:weightSum="1">
-
-                    <Switch
-                        android:id="@+id/main_block_periodization_switch"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="0.2" />
-
-                    <TextView
-                        android:id="@+id/main_block_periodization_text"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="0.6"
-                        android:onClick="onClick"
-                        android:text="@string/main_block_periodization"
-                        android:textAlignment="center"
-                        android:textColor="@color/black"
-                        android:textSize="20sp" />
-
-                    <ImageButton
-                        android:id="@+id/main_block_periodization"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="0.2"
-                        android:background="@null"
-                        android:clickable="true"
-                        android:onClick="onClick"
-                        android:src="@drawable/ic_config_24dp"
-                        app:tint="@color/middlegrey" />
-                </LinearLayout>
-
-                <Space
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="0.1" />
-            </LinearLayout>
-        </TableRow>
-
-    </TableLayout>
-
-
-</LinearLayout>

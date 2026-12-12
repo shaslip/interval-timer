@@ -34,7 +34,7 @@
 
     <!-- ###WORKOUT###-->
     <string name="workout_headline_start_timer">START IN</string>
-    <string name="workout_headline_workout">WORKOUT</string>
+    <string name="workout_headline_workout">WORK</string>
     <string name="workout_headline_done">DONE</string>
     <string name="workout_headline_rest">REST</string>
     <string name="workout_info">Set</string>
@@ -216,5 +216,30 @@
     <string name="title_activity_statistics">Statistics</string>
 
     <string name="hello_blank_fragment">Hello blank fragment</string>
+
+    <!-- ###QUICKSTART & SAVED PRESETS### -->
+    <string name="quickstart_title">Quickstart</string>
+    <string name="label_sets">SETS</string>
+    <string name="label_work">WORK</string>
+    <string name="label_rest">REST</string>
+    <string name="action_save_upper">SAVE</string>
+    <string name="action_start_upper">START</string>
+    <string name="your_presets_title">YOUR PRESETS</string>
+    <string name="action_add_upper">ADD</string>
+    <string name="presets_empty_hint">No saved workouts yet. Tap SAVE above or + ADD to create a one-touch preset.</string>
+    <string name="dialog_save_preset_title">Save Preset</string>
+    <string name="dialog_add_preset_title">Add Preset</string>
+    <string name="dialog_edit_preset_title">Edit Preset</string>
+    <string name="preset_name_label">Workout Name</string>
+    <string name="preset_name_hint">e.g. Small, Tabata, HIIT</string>
+    <string name="preset_name_required">Please enter a workout name</string>
+    <string name="preset_saved_toast">Workout preset saved</string>
+    <string name="preset_deleted_toast">Workout preset deleted</string>
+    <string name="preset_loaded_toast">Loaded preset into Quickstart</string>
+    <string name="menu_load_quickstart">Load into Quickstart</string>
+    <string name="menu_duplicate">Duplicate</string>
+    <string name="menu_share">Share</string>
+    <string name="pref_quickstart_expanded" translatable="false">org.secuso.privacyfriendlytraining.pref.quickstart_expanded</string>
+    <string name="pref_timer_periodization_enabled" translatable="false">org.secuso.privacyfriendlytraining.pref.timer_periodization_enabled</string>
 
 </resources>

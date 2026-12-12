@@ -21,6 +21,7 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.util.Log;
 
+import org.secuso.privacyfriendlyintervaltimer.models.SavedWorkout;
 import org.secuso.privacyfriendlyintervaltimer.models.WorkoutSessionData;
 
 import java.util.ArrayList;
@@ -38,7 +39,7 @@ import java.util.List;
 
 public class PFASQLiteHelper extends SQLiteOpenHelper {
 
-    private static final int DATABASE_VERSION = 1;
+    private static final int DATABASE_VERSION = 2;
 
     /**
      * Use the following pattern for the name of the database
@@ -48,6 +49,7 @@ public class PFASQLiteHelper extends SQLiteOpenHelper {
 
     //Name of the table in the database
     private static final String TABLE_DATA = "WORKOUT_SESSION";
+    private static final String TABLE_SAVED_WORKOUT = "SAVED_WORKOUT";
 
     //Names of columns in the databases in this example we only use one table
     private static final String KEY_ID = "id";
@@ -55,8 +57,32 @@ public class PFASQLiteHelper extends SQLiteOpenHelper {
     private static final String KEY_CALORIES = "calories";
     private static final String KEY_TIMESTAMP = "time";
 
+    // Columns for SAVED_WORKOUT
+    private static final String KEY_PRESET_NAME = "name";
+    private static final String KEY_REST_TIME = "restTime";
+    private static final String KEY_SETS = "sets";
+    private static final String KEY_IS_BLOCK_PERIODIZATION = "isBlockPeriodization";
+    private static final String KEY_BLOCK_PERIODIZATION_TIME = "blockPeriodizationTime";
+    private static final String KEY_BLOCK_PERIODIZATION_SETS = "blockPeriodizationSets";
+    private static final String KEY_SORT_ORDER = "sortOrder";
+
     public PFASQLiteHelper(Context context) {
         super(context, DATABASE_NAME, null, DATABASE_VERSION);
+    }
+
+    private void createSavedWorkoutTable(SQLiteDatabase sqLiteDatabase) {
+        String SAVED_WORKOUT_TABLE = "CREATE TABLE IF NOT EXISTS " + TABLE_SAVED_WORKOUT +
+                "(" +
+                KEY_ID + " INTEGER PRIMARY KEY AUTOINCREMENT," +
+                KEY_PRESET_NAME + " TEXT NOT NULL," +
+                KEY_WORKOUT_TIME + " INTEGER NOT NULL," +
+                KEY_REST_TIME + " INTEGER NOT NULL," +
+                KEY_SETS + " INTEGER NOT NULL," +
+                KEY_IS_BLOCK_PERIODIZATION + " INTEGER DEFAULT 0," +
+                KEY_BLOCK_PERIODIZATION_TIME + " INTEGER DEFAULT 90," +
+                KEY_BLOCK_PERIODIZATION_SETS + " INTEGER DEFAULT 1," +
+                KEY_SORT_ORDER + " INTEGER DEFAULT 0);";
+        sqLiteDatabase.execSQL(SAVED_WORKOUT_TABLE);
     }
 
     @Override
@@ -73,13 +99,14 @@ public class PFASQLiteHelper extends SQLiteOpenHelper {
                 KEY_TIMESTAMP + " INTEGER);";
 
         sqLiteDatabase.execSQL(WORKOUT_SESSION_TABLE);
+        createSavedWorkoutTable(sqLiteDatabase);
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase sqLiteDatabase, int oldVersion, int newVersion) {
-        sqLiteDatabase.execSQL("DROP TABLE IF EXISTS " + TABLE_DATA);
-
-        onCreate(sqLiteDatabase);
+        if (oldVersion < 2) {
+            createSavedWorkoutTable(sqLiteDatabase);
+        }
     }
 
 
@@ -222,6 +249,139 @@ public class PFASQLiteHelper extends SQLiteOpenHelper {
     public void deleteAllWorkokutData() {
         SQLiteDatabase database = this.getWritableDatabase();
         database.execSQL("delete from "+ TABLE_DATA);
+    }
+
+    /**
+     * Inserts a new SavedWorkout preset and returns the assigned row ID.
+     */
+    public long addSavedWorkout(SavedWorkout workout) {
+        SQLiteDatabase database = this.getWritableDatabase();
+        int nextSortOrder = workout.getSortOrder();
+        if (nextSortOrder <= 0) {
+            Cursor countCursor = database.rawQuery("SELECT COALESCE(MAX(" + KEY_SORT_ORDER + "), 0) + 1 FROM " + TABLE_SAVED_WORKOUT, null);
+            if (countCursor.moveToFirst()) {
+                nextSortOrder = countCursor.getInt(0);
+            }
+            countCursor.close();
+        }
+
+        ContentValues values = new ContentValues();
+        values.put(KEY_PRESET_NAME, workout.getName());
+        values.put(KEY_WORKOUT_TIME, workout.getWorkoutTime());
+        values.put(KEY_REST_TIME, workout.getRestTime());
+        values.put(KEY_SETS, workout.getSets());
+        values.put(KEY_IS_BLOCK_PERIODIZATION, workout.isBlockPeriodization() ? 1 : 0);
+        values.put(KEY_BLOCK_PERIODIZATION_TIME, workout.getBlockPeriodizationTime());
+        values.put(KEY_BLOCK_PERIODIZATION_SETS, workout.getBlockPeriodizationSets());
+        values.put(KEY_SORT_ORDER, nextSortOrder);
+
+        long id = database.insert(TABLE_SAVED_WORKOUT, null, values);
+        workout.setId((int) id);
+        workout.setSortOrder(nextSortOrder);
+        database.close();
+        return id;
+    }
+
+    /**
+     * Returns all saved workout presets ordered by sortOrder ASC, id ASC.
+     */
+    public List<SavedWorkout> getAllSavedWorkouts() {
+        List<SavedWorkout> workouts = new ArrayList<SavedWorkout>();
+        SQLiteDatabase database = this.getReadableDatabase();
+        Cursor cursor = database.query(
+                TABLE_SAVED_WORKOUT,
+                new String[]{
+                        KEY_ID,
+                        KEY_PRESET_NAME,
+                        KEY_WORKOUT_TIME,
+                        KEY_REST_TIME,
+                        KEY_SETS,
+                        KEY_IS_BLOCK_PERIODIZATION,
+                        KEY_BLOCK_PERIODIZATION_TIME,
+                        KEY_BLOCK_PERIODIZATION_SETS,
+                        KEY_SORT_ORDER
+                },
+                null, null, null, null,
+                KEY_SORT_ORDER + " ASC, " + KEY_ID + " ASC"
+        );
+
+        if (cursor != null) {
+            if (cursor.moveToFirst()) {
+                do {
+                    SavedWorkout workout = new SavedWorkout(
+                            cursor.getInt(0),
+                            cursor.getString(1),
+                            cursor.getLong(2),
+                            cursor.getLong(3),
+                            cursor.getInt(4),
+                            cursor.getInt(5) != 0,
+                            cursor.getLong(6),
+                            cursor.getInt(7),
+                            cursor.getInt(8)
+                    );
+                    workouts.add(workout);
+                } while (cursor.moveToNext());
+            }
+            cursor.close();
+        }
+        database.close();
+        return workouts;
+    }
+
+    /**
+     * Updates an existing SavedWorkout preset.
+     */
+    public int updateSavedWorkout(SavedWorkout workout) {
+        SQLiteDatabase database = this.getWritableDatabase();
+        ContentValues values = new ContentValues();
+        values.put(KEY_PRESET_NAME, workout.getName());
+        values.put(KEY_WORKOUT_TIME, workout.getWorkoutTime());
+        values.put(KEY_REST_TIME, workout.getRestTime());
+        values.put(KEY_SETS, workout.getSets());
+        values.put(KEY_IS_BLOCK_PERIODIZATION, workout.isBlockPeriodization() ? 1 : 0);
+        values.put(KEY_BLOCK_PERIODIZATION_TIME, workout.getBlockPeriodizationTime());
+        values.put(KEY_BLOCK_PERIODIZATION_SETS, workout.getBlockPeriodizationSets());
+        values.put(KEY_SORT_ORDER, workout.getSortOrder());
+
+        int rows = database.update(
+                TABLE_SAVED_WORKOUT,
+                values,
+                KEY_ID + " = ?",
+                new String[]{String.valueOf(workout.getId())}
+        );
+        database.close();
+        return rows;
+    }
+
+    /**
+     * Deletes a SavedWorkout preset by ID.
+     */
+    public void deleteSavedWorkout(int id) {
+        SQLiteDatabase database = this.getWritableDatabase();
+        database.delete(TABLE_SAVED_WORKOUT, KEY_ID + " = ?", new String[]{String.valueOf(id)});
+        database.close();
+    }
+
+    /**
+     * Updates sortOrder values for a reordered list of SavedWorkout presets.
+     */
+    public void updateSavedWorkoutsOrder(List<SavedWorkout> workouts) {
+        SQLiteDatabase database = this.getWritableDatabase();
+        database.beginTransaction();
+        try {
+            for (int i = 0; i < workouts.size(); i++) {
+                SavedWorkout w = workouts.get(i);
+                w.setSortOrder(i + 1);
+                ContentValues values = new ContentValues();
+                values.put(KEY_SORT_ORDER, i + 1);
+                database.update(TABLE_SAVED_WORKOUT, values, KEY_ID + " = ?",
+                        new String[]{String.valueOf(w.getId())});
+            }
+            database.setTransactionSuccessful();
+        } finally {
+            database.endTransaction();
+            database.close();
+        }
     }
 
 }

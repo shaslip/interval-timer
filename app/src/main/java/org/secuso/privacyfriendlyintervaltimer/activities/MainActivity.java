@@ -14,6 +14,7 @@
 
 package org.secuso.privacyfriendlyintervaltimer.activities;
 
+import android.Manifest;
 import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Context;
@@ -21,25 +22,48 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.PorterDuff;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.preference.PreferenceActivity;
 import android.preference.PreferenceManager;
 import android.view.LayoutInflater;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
 import android.widget.Button;
 import android.widget.CompoundButton;
 import android.widget.EditText;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.appcompat.widget.Toolbar;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.google.android.material.snackbar.Snackbar;
 
 import org.secuso.privacyfriendlyintervaltimer.R;
+import org.secuso.privacyfriendlyintervaltimer.adapters.SavedWorkoutsAdapter;
+import org.secuso.privacyfriendlyintervaltimer.database.PFASQLiteHelper;
 import org.secuso.privacyfriendlyintervaltimer.helpers.NotificationHelper;
+import org.secuso.privacyfriendlyintervaltimer.helpers.TimeFormatUtil;
+import org.secuso.privacyfriendlyintervaltimer.models.SavedWorkout;
 import org.secuso.privacyfriendlyintervaltimer.services.TimerService;
 import org.secuso.privacyfriendlyintervaltimer.tutorial.PrefManager;
 
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Main view that lets the user choose the timer intervals and has a button to start the workout
@@ -47,11 +71,13 @@ import java.text.SimpleDateFormat;
  * @author Alexander Karakuz
  * @version 20170809
  */
-public class MainActivity extends BaseActivity {
+public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.OnPresetActionListener {
+
+    private static final int REQUEST_POST_NOTIFICATIONS = 101;
 
     // Constants for input
     private final String timeVerificationPattern = "[0-9]{1,2} ?: ?[0-9]{1,2}";
-    private final String setsVerificationPattern = "[0-9]*";
+    private final String setsVerificationPattern = "[0-9]+";
 
 
     // Default values for the timers
@@ -65,13 +91,13 @@ public class MainActivity extends BaseActivity {
     private SharedPreferences settings = null;
     private PrefManager prefManager = null;
     private Intent intent = null;
+    private PFASQLiteHelper database = null;
 
     // Block periodization values and Button
     private final long blockPeriodizationTimeMax = 300; // 5:00 min
     private boolean isBlockPeriodization = false;
     private long blockPeriodizationTime = 0;
     private int blockPeriodizationSets = 0;
-    private Switch blockPeriodizationSwitchButton;
 
     // Timer values
     private final long startTime = 10; // Starttimer 10 sec
@@ -79,14 +105,25 @@ public class MainActivity extends BaseActivity {
     private long restTime = 0;
     private int sets = 0;
 
-    // GUI text
-    private TextView workoutIntervalText = null;
-    private TextView restIntervalText = null;
-    private TextView setsText = null;
+    // GUI text & Quickstart collapsible views
+    private EditText workoutIntervalText = null;
+    private EditText restIntervalText = null;
+    private EditText setsText = null;
+    private View quickstartBodyContainer = null;
+    private ImageView quickstartCollapseIcon = null;
+    private boolean isQuickstartExpanded = true;
+
+    // Saved Presets RecyclerView
+    private RecyclerView savedWorkoutsRecyclerView = null;
+    private SavedWorkoutsAdapter savedWorkoutsAdapter = null;
+    private TextView presetsEmptyView = null;
+    private ImageButton editPresetsButton = null;
+    private List<SavedWorkout> savedWorkouts = new ArrayList<>();
 
     //Timer service variables
     private TimerService timerService = null;
     private boolean serviceBound = false;
+    private SavedWorkout pendingWorkoutToLaunch = null;
 
 
     @Override
@@ -101,17 +138,21 @@ public class MainActivity extends BaseActivity {
         PreferenceManager.setDefaultValues(this, R.xml.pref_workout, true);
 
         this.settings = PreferenceManager.getDefaultSharedPreferences(this);
+        this.database = new PFASQLiteHelper(this);
 
         //Set default values for the timer configurations
         setDefaultTimerValues();
 
         //Set the GUI text
-        this.workoutIntervalText = (TextView) this.findViewById(R.id.main_workout_interval_time);
-        this.restIntervalText = (TextView) this.findViewById(R.id.main_rest_interval_time);
-        this.setsText = (TextView) this.findViewById(R.id.main_sets_amount);
+        this.workoutIntervalText = (EditText) this.findViewById(R.id.main_workout_interval_time);
+        this.restIntervalText = (EditText) this.findViewById(R.id.main_rest_interval_time);
+        this.setsText = (EditText) this.findViewById(R.id.main_sets_amount);
         this.workoutIntervalText.setText(formatTime(workoutTime));
         this.restIntervalText.setText(formatTime(restTime));
         this.setsText.setText(Integer.toString(sets));
+
+        setupQuickstartControls();
+        setupSavedWorkoutsSection();
 
         //Start timer service
         overridePendingTransition(0, 0);
@@ -123,12 +164,7 @@ public class MainActivity extends BaseActivity {
         }
 
         //Set the change listener for the switch button to turn block periodization on and off
-        blockPeriodizationSwitchButton = (Switch) findViewById(R.id.main_block_periodization_switch);
-        blockPeriodizationSwitchButton.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                isBlockPeriodization = isChecked;
-            }
-        });
+        requestNotificationPermissionIfNeeded();
 
         //Suggest the user to enter his body data
         prefManager = new PrefManager(this);
@@ -138,6 +174,59 @@ public class MainActivity extends BaseActivity {
         }
     }
 
+
+    @Override
+    protected void onPostCreate(Bundle savedInstanceState) {
+        super.onPostCreate(savedInstanceState);
+        Toolbar toolbar = (Toolbar) findViewById(R.id.toolbar);
+        if (toolbar != null) {
+            toolbar.setBackgroundColor(ContextCompat.getColor(this, R.color.slate_header));
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            getWindow().setStatusBarColor(ContextCompat.getColor(this, R.color.slate_header_dark));
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshSavedWorkouts();
+    }
+
+    @Override
+    public boolean onCreateOptionsMenu(Menu menu) {
+        getMenuInflater().inflate(R.menu.menu_main, menu);
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
+        int id = item.getItemId();
+        if (id == R.id.action_block_periodization) {
+            buildBlockAlert().show();
+            return true;
+        } else if (id == R.id.action_open_statistics) {
+            startActivity(new Intent(this, StatisticsActivity.class));
+            return true;
+        } else if (id == R.id.action_open_settings) {
+            startActivity(new Intent(this, SettingsActivity.class));
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(
+                        this,
+                        new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                        REQUEST_POST_NOTIFICATIONS
+                );
+            }
+        }
+    }
 
     /**
      * This method connects the Activity to the menu item
@@ -153,81 +242,46 @@ public class MainActivity extends BaseActivity {
      * Click functions for timer values, block periodization AlertDialog and workout start button
      */
     public void onClick(View view) {
-        SharedPreferences.Editor editor = this.settings.edit();
-
-
         switch(view.getId()) {
-            case R.id.main_block_periodization:
-                AlertDialog blockAlert = buildBlockAlert();
-                blockAlert.show();
+            case R.id.save_quickstart_preset:
+                if (readAndValidateQuickstartInputs()) {
+                    saveQuickstartPreferences();
+                    showPresetDialog(null, true);
+                }
                 break;
-            case R.id.main_block_periodization_text:
-                this.blockPeriodizationSwitchButton.setChecked(!this.blockPeriodizationSwitchButton.isChecked());
+            case R.id.btn_add_preset:
+                showPresetDialog(null, false);
+                break;
+            case R.id.btn_edit_presets:
+                if (savedWorkoutsAdapter != null) {
+                    boolean nextMode = !savedWorkoutsAdapter.isEditMode();
+                    savedWorkoutsAdapter.setEditMode(nextMode);
+                    if (editPresetsButton != null) {
+                        int tint = ContextCompat.getColor(
+                                this,
+                                nextMode ? R.color.colorAccent : R.color.preset_action_slate
+                        );
+                        editPresetsButton.setColorFilter(tint, PorterDuff.Mode.SRC_IN);
+                    }
+                }
                 break;
             case R.id.start_workout:
-                intent = new Intent(this, WorkoutActivity.class);
-
-                boolean parseFail = false;
-
-                // Get and parse the workout interval
-                EditText workoutText = (EditText)findViewById(R.id.main_workout_interval_time);
-                String workoutValue = workoutText.getText().toString();
-                if (!(workoutValue.matches(timeVerificationPattern))) {
-                    workoutText.setError("Enter a time in the format mm:ss");
-                    parseFail = true;
-                }
-
-                try {
-                    this.workoutTime = parseTime(workoutValue);
-                } catch (Exception e) {
-                    e.printStackTrace();
-                    workoutText.setError(e.getMessage());
-                    parseFail = true;
-                }
-
-                // Get and parse the rest interval
-                EditText restText = (EditText)findViewById(R.id.main_rest_interval_time);
-                String restValue = restText.getText().toString();
-                if (!(restValue.matches(timeVerificationPattern))) {
-                    restText.setError("Enter a time in the format mm:ss");
-                    parseFail = true;
-                }
-
-                try {
-                    this.restTime = parseTime(restValue);
-                } catch (Exception e) {
-                    e.printStackTrace();
-                    restText.setError(e.getMessage());
-                    parseFail = true;
-                }
-
-                // Get and parse the number of sets
-                EditText setsText = (EditText)findViewById(R.id.main_sets_amount);
-                String setsValue = setsText.getText().toString();
-                if (!(setsValue.matches(setsVerificationPattern))) {
-                    setsText.setError("Enter an integer");
-                    parseFail = true;
-                }
-
-                try {
-                    this.sets = Integer.parseInt(setsValue);
-                } catch (Exception e){
-                    e.printStackTrace();
-                }
-
                 // Start the workout if there were no problems
-                if (!parseFail) {
-                    if (isStartTimerEnabled(this)) {
-                        timerService.startWorkout(workoutTime, restTime, startTime, sets,
-                                isBlockPeriodization, blockPeriodizationTime, blockPeriodizationSets);
-                    } else {
-                        timerService.startWorkout(workoutTime, restTime, 0, sets,
-                                isBlockPeriodization, blockPeriodizationTime, blockPeriodizationSets);
-                    }
-
-                    this.startActivity(intent);
+                if (readAndValidateQuickstartInputs()) {
+                    saveQuickstartPreferences();
+                    SavedWorkout quickWorkout = new SavedWorkout(
+                            0,
+                            getString(R.string.quickstart_title),
+                            workoutTime,
+                            restTime,
+                            sets,
+                            isBlockPeriodization,
+                            blockPeriodizationTime,
+                            blockPeriodizationSets,
+                            0
+                    );
+                    launchWorkout(quickWorkout);
                 }
-
                 break;
             default:
         }
@@ -243,6 +297,11 @@ public class MainActivity extends BaseActivity {
             TimerService.LocalBinder binder = (TimerService.LocalBinder) service;
             timerService = binder.getService();
             serviceBound = true;
+            if (pendingWorkoutToLaunch != null) {
+                SavedWorkout toStart = pendingWorkoutToLaunch;
+                pendingWorkoutToLaunch = null;
+                launchWorkout(toStart);
+            }
         }
 
         @Override
@@ -323,7 +382,16 @@ public class MainActivity extends BaseActivity {
         AlertDialog.Builder alertBuilder = new AlertDialog.Builder(this);
         alertBuilder.setView(dialogLayout);
 
-        alertBuilder.setTitle(getResources().getString(R.string.main_block_periodization_headline)).setPositiveButton(
+        String toggleLabel = isBlockPeriodization ? "Disable Block Break" : "Enable Block Break";
+        alertBuilder.setTitle(getResources().getString(R.string.main_block_periodization_headline))
+                .setNeutralButton(toggleLabel, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        isBlockPeriodization = !isBlockPeriodization;
+                        settings.edit().putBoolean(getString(R.string.pref_timer_periodization_enabled), isBlockPeriodization).apply();
+                    }
+                })
+                .setPositiveButton(
                     "Ok",
                     new DialogInterface.OnClickListener() {
                         public void onClick(DialogInterface dialog, int id) {
@@ -368,15 +436,19 @@ public class MainActivity extends BaseActivity {
             this.workoutTime = settings.getInt(this.getString(R.string.pref_timer_workout), workoutTimeDefault);
             this.restTime = settings.getInt(this.getString(R.string.pref_timer_rest), restTimeDefault);
             this.sets = settings.getInt(this.getString(R.string.pref_timer_set), setsDefault);
+            this.isBlockPeriodization = settings.getBoolean(this.getString(R.string.pref_timer_periodization_enabled), false);
             this.blockPeriodizationTime = settings.getInt(this.getString(R.string.pref_timer_periodization_time), blockPeriodizationTimeDefault);
             this.blockPeriodizationSets = settings.getInt(this.getString(R.string.pref_timer_periodization_set), blockPeriodizationSetsDefault);
+            this.isQuickstartExpanded = settings.getBoolean(this.getString(R.string.pref_quickstart_expanded), true);
         }
         else {
             this.workoutTime = workoutTimeDefault;
             this.restTime = restTimeDefault;
             this.sets = setsDefault;
+            this.isBlockPeriodization = false;
             this.blockPeriodizationTime = blockPeriodizationTimeDefault;
             this.blockPeriodizationSets = blockPeriodizationSetsDefault;
+            this.isQuickstartExpanded = true;
         }
     }
 
@@ -401,7 +473,9 @@ public class MainActivity extends BaseActivity {
 
     @Override
     public void onDestroy() {
-        timerService.setIsAppInBackground(false);
+        if (timerService != null) {
+            timerService.setIsAppInBackground(false);
+        }
         stopService(new Intent(this, TimerService.class));
         super.onDestroy();
     }
@@ -418,12 +492,7 @@ public class MainActivity extends BaseActivity {
     }
 
     private String formatTime(long seconds){
-        long min = seconds/60;
-        long sec = seconds%60;
-
-        String time = String.format("%02d : %02d", min,sec);
-
-        return time;
+        return TimeFormatUtil.formatSpaced(seconds);
     }
 
     /**
@@ -435,29 +504,434 @@ public class MainActivity extends BaseActivity {
      * second ranges out of bounds
      */
     private int parseTime(String stringTime) throws NumberFormatException {
-        if (stringTime == null)
-            throw new NumberFormatException("parseTimeString null str");
-        if (stringTime.isEmpty())
-            throw new NumberFormatException("parseTimeString empty str");
+        return TimeFormatUtil.parseTime(stringTime);
+    }
 
-        int minutes, seconds;
+    private void setupQuickstartControls() {
+        quickstartBodyContainer = findViewById(R.id.quickstart_body_container);
+        quickstartCollapseIcon = (ImageView) findViewById(R.id.quickstart_collapse_icon);
+        View headerRow = findViewById(R.id.quickstart_header_row);
+        applyQuickstartExpandedState();
 
-        // Split the string
-        String units[] = stringTime.split(":");
+        if (headerRow != null) {
+            headerRow.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    isQuickstartExpanded = !isQuickstartExpanded;
+                    settings.edit().putBoolean(getString(R.string.pref_quickstart_expanded), isQuickstartExpanded).apply();
+                    applyQuickstartExpandedState();
+                }
+            });
+        }
 
-        // Throw an exception if the string the wrong length
-        if (units.length != 2)
-            throw new NumberFormatException("parseTimeString too many sections");
+        bindStepperButton(findViewById(R.id.quickstart_sets_minus), setsText, -1, true);
+        bindStepperButton(findViewById(R.id.quickstart_sets_plus), setsText, 1, true);
+        bindTimeStepperButton(findViewById(R.id.quickstart_work_minus), workoutIntervalText, -1, 1, true);
+        bindTimeStepperButton(findViewById(R.id.quickstart_work_plus), workoutIntervalText, 1, 1, true);
+        bindTimeStepperButton(findViewById(R.id.quickstart_rest_minus), restIntervalText, -1, 0, true);
+        bindTimeStepperButton(findViewById(R.id.quickstart_rest_plus), restIntervalText, 1, 0, true);
+    }
 
-        // Get the sections from the string
-        minutes = Integer.parseInt(units[0].trim());
-        seconds = Integer.parseInt(units[1].trim());
+    private void applyQuickstartExpandedState() {
+        if (quickstartBodyContainer != null) {
+            quickstartBodyContainer.setVisibility(isQuickstartExpanded ? View.VISIBLE : View.GONE);
+        }
+        if (quickstartCollapseIcon != null) {
+            quickstartCollapseIcon.setImageResource(
+                    isQuickstartExpanded ? R.drawable.ic_chevron_up_24dp : R.drawable.ic_chevron_down_24dp
+            );
+        }
+    }
 
-        // Check that the sections are within the correct range
-        if ((minutes < 0) || (minutes > 60) || (seconds < 0) || (seconds > 60))
-            throw new NumberFormatException("parseTimeString range error. The values for minutes and seconds must be within [0,60]");
+    private void bindStepperButton(View btn, final EditText targetField, final int delta, final boolean persistToPrefs) {
+        if (btn == null || targetField == null) {
+            return;
+        }
+        btn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                int current = sets;
+                try {
+                    current = Integer.parseInt(targetField.getText().toString().trim());
+                } catch (Exception ignored) {
+                }
+                int updated = Math.max(1, Math.min(999, current + delta));
+                targetField.setError(null);
+                targetField.setText(Integer.toString(updated));
+                if (persistToPrefs) {
+                    sets = updated;
+                    settings.edit().putInt(getString(R.string.pref_timer_set), sets).apply();
+                }
+            }
+        });
+    }
 
-        // Return the result
-        return (minutes * 60) + seconds;
+    private void bindTimeStepperButton(View btn, final EditText targetField, final int deltaSeconds,
+                                       final int minSeconds, final boolean persistToPrefs) {
+        if (btn == null || targetField == null) {
+            return;
+        }
+        btn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                adjustTimeField(targetField, deltaSeconds, minSeconds, persistToPrefs);
+            }
+        });
+        btn.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                adjustTimeField(targetField, deltaSeconds * 5, minSeconds, persistToPrefs);
+                return true;
+            }
+        });
+    }
+
+    private void adjustTimeField(EditText targetField, int deltaSeconds, int minSeconds, boolean persistToPrefs) {
+        long current = 30;
+        try {
+            current = parseTime(targetField.getText().toString());
+        } catch (Exception ignored) {
+        }
+        long updated = Math.max(minSeconds, Math.min(3600, current + deltaSeconds));
+        targetField.setError(null);
+        targetField.setText(formatTime(updated));
+        if (persistToPrefs) {
+            if (targetField == workoutIntervalText) {
+                workoutTime = updated;
+                settings.edit().putInt(getString(R.string.pref_timer_workout), (int) workoutTime).apply();
+            } else if (targetField == restIntervalText) {
+                restTime = updated;
+                settings.edit().putInt(getString(R.string.pref_timer_rest), (int) restTime).apply();
+            }
+        }
+    }
+
+    private void setupSavedWorkoutsSection() {
+        presetsEmptyView = (TextView) findViewById(R.id.presets_empty_view);
+        editPresetsButton = (ImageButton) findViewById(R.id.btn_edit_presets);
+        savedWorkoutsRecyclerView = (RecyclerView) findViewById(R.id.saved_workouts_recycler_view);
+        if (savedWorkoutsRecyclerView != null) {
+            savedWorkoutsRecyclerView.setLayoutManager(new LinearLayoutManager(this));
+            savedWorkoutsAdapter = new SavedWorkoutsAdapter(savedWorkouts, this);
+            savedWorkoutsRecyclerView.setAdapter(savedWorkoutsAdapter);
+        }
+        refreshSavedWorkouts();
+    }
+
+    private void refreshSavedWorkouts() {
+        if (database == null) {
+            return;
+        }
+        savedWorkouts = database.getAllSavedWorkouts();
+        if (savedWorkoutsAdapter != null) {
+            savedWorkoutsAdapter.setItems(savedWorkouts);
+        }
+        if (presetsEmptyView != null) {
+            presetsEmptyView.setVisibility(savedWorkouts.isEmpty() ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private boolean readAndValidateQuickstartInputs() {
+        boolean parseFail = false;
+
+        EditText workoutText = (EditText) findViewById(R.id.main_workout_interval_time);
+        try {
+            int parsedWork = parseTime(workoutText.getText().toString());
+            if (parsedWork <= 0) {
+                workoutText.setError("Workout time must be at least 00:01");
+                parseFail = true;
+            } else {
+                this.workoutTime = parsedWork;
+                workoutText.setText(formatTime(this.workoutTime));
+            }
+        } catch (Exception e) {
+            workoutText.setError("Enter a time in the format mm:ss");
+            parseFail = true;
+        }
+
+        EditText restText = (EditText) findViewById(R.id.main_rest_interval_time);
+        try {
+            this.restTime = parseTime(restText.getText().toString());
+            restText.setText(formatTime(this.restTime));
+        } catch (Exception e) {
+            restText.setError("Enter a time in the format mm:ss");
+            parseFail = true;
+        }
+
+        EditText setsField = (EditText) findViewById(R.id.main_sets_amount);
+        String setsValue = setsField.getText().toString().trim();
+        if (!setsValue.matches(setsVerificationPattern)) {
+            setsField.setError("Enter a positive integer");
+            parseFail = true;
+        } else {
+            try {
+                int parsedSets = Integer.parseInt(setsValue);
+                if (parsedSets <= 0) {
+                    setsField.setError("Sets must be at least 1");
+                    parseFail = true;
+                } else {
+                    this.sets = parsedSets;
+                }
+            } catch (Exception e) {
+                setsField.setError("Enter a positive integer");
+                parseFail = true;
+            }
+        }
+        return !parseFail;
+    }
+
+    private void saveQuickstartPreferences() {
+        if (this.settings != null) {
+            SharedPreferences.Editor editor = this.settings.edit();
+            editor.putInt(getString(R.string.pref_timer_workout), (int) this.workoutTime);
+            editor.putInt(getString(R.string.pref_timer_rest), (int) this.restTime);
+            editor.putInt(getString(R.string.pref_timer_set), this.sets);
+            editor.putBoolean(getString(R.string.pref_timer_periodization_enabled), this.isBlockPeriodization);
+            editor.putInt(getString(R.string.pref_timer_periodization_time), (int) this.blockPeriodizationTime);
+            editor.putInt(getString(R.string.pref_timer_periodization_set), this.blockPeriodizationSets);
+            editor.apply();
+        }
+    }
+
+    private void launchWorkout(SavedWorkout workout) {
+        if (timerService == null) {
+            pendingWorkoutToLaunch = workout;
+            Intent bindIntent = new Intent(this, TimerService.class);
+            startService(bindIntent);
+            bindService(bindIntent, serviceConnection, Context.BIND_AUTO_CREATE);
+            return;
+        }
+
+        long initialCountdown = isStartTimerEnabled(this) ? startTime : 0;
+        timerService.startWorkout(
+                workout.getWorkoutTime(),
+                workout.getRestTime(),
+                initialCountdown,
+                workout.getSets(),
+                workout.isBlockPeriodization(),
+                workout.getBlockPeriodizationTime(),
+                workout.getBlockPeriodizationSets()
+        );
+        intent = new Intent(this, WorkoutActivity.class);
+        this.startActivity(intent);
+    }
+
+    private void showPresetDialog(final SavedWorkout existingPreset, final boolean fromQuickstart) {
+        View dialogView = getLayoutInflater().inflate(R.layout.dialog_edit_preset, null);
+        final EditText nameInput = (EditText) dialogView.findViewById(R.id.dialog_preset_name);
+        final EditText setsInput = (EditText) dialogView.findViewById(R.id.dialog_preset_sets);
+        final EditText workInput = (EditText) dialogView.findViewById(R.id.dialog_preset_work);
+        final EditText restInput = (EditText) dialogView.findViewById(R.id.dialog_preset_rest);
+
+        long initialWork = existingPreset != null ? existingPreset.getWorkoutTime()
+                : (fromQuickstart ? workoutTime : 35);
+        long initialRest = existingPreset != null ? existingPreset.getRestTime()
+                : (fromQuickstart ? restTime : 25);
+        int initialSets = existingPreset != null ? existingPreset.getSets()
+                : (fromQuickstart ? sets : 11);
+
+        if (existingPreset != null) {
+            nameInput.setText(existingPreset.getName());
+            nameInput.setSelection(existingPreset.getName().length());
+        }
+        setsInput.setText(Integer.toString(initialSets));
+        workInput.setText(formatTime(initialWork));
+        restInput.setText(formatTime(initialRest));
+
+        bindStepperButton(dialogView.findViewById(R.id.dialog_sets_minus), setsInput, -1, false);
+        bindStepperButton(dialogView.findViewById(R.id.dialog_sets_plus), setsInput, 1, false);
+        bindTimeStepperButton(dialogView.findViewById(R.id.dialog_work_minus), workInput, -1, 1, false);
+        bindTimeStepperButton(dialogView.findViewById(R.id.dialog_work_plus), workInput, 1, 1, false);
+        bindTimeStepperButton(dialogView.findViewById(R.id.dialog_rest_minus), restInput, -1, 0, false);
+        bindTimeStepperButton(dialogView.findViewById(R.id.dialog_rest_plus), restInput, 1, 0, false);
+
+        int titleRes = existingPreset != null
+                ? R.string.dialog_edit_preset_title
+                : (fromQuickstart ? R.string.dialog_save_preset_title : R.string.dialog_add_preset_title);
+
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(titleRes)
+                .setView(dialogView)
+                .setPositiveButton(R.string.save, null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        dialog.show();
+
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                savePresetFromDialog(dialog, existingPreset, fromQuickstart, nameInput, setsInput, workInput, restInput);
+            }
+        });
+    }
+
+    private void savePresetFromDialog(AlertDialog dialog, SavedWorkout existingPreset, boolean fromQuickstart,
+                                      EditText nameInput, EditText setsInput, EditText workInput, EditText restInput) {
+        String name = nameInput.getText().toString().trim();
+        if (name.isEmpty()) {
+            nameInput.setError(getString(R.string.preset_name_required));
+            return;
+        }
+
+        int parsedSets;
+        try {
+            parsedSets = Integer.parseInt(setsInput.getText().toString().trim());
+            if (parsedSets <= 0) {
+                setsInput.setError("Sets must be at least 1");
+                return;
+            }
+        } catch (Exception e) {
+            setsInput.setError("Enter a positive integer");
+            return;
+        }
+
+        int parsedWork;
+        try {
+            parsedWork = parseTime(workInput.getText().toString());
+            if (parsedWork <= 0) {
+                workInput.setError("Workout time must be at least 00:01");
+                return;
+            }
+        } catch (Exception e) {
+            workInput.setError("Enter a time in the format mm:ss");
+            return;
+        }
+
+        int parsedRest;
+        try {
+            parsedRest = parseTime(restInput.getText().toString());
+        } catch (Exception e) {
+            restInput.setError("Enter a time in the format mm:ss");
+            return;
+        }
+
+        if (existingPreset == null) {
+            SavedWorkout created = new SavedWorkout(
+                    0,
+                    name,
+                    parsedWork,
+                    parsedRest,
+                    parsedSets,
+                    fromQuickstart && isBlockPeriodization,
+                    blockPeriodizationTime,
+                    blockPeriodizationSets,
+                    0
+            );
+            database.addSavedWorkout(created);
+        } else {
+            existingPreset.setName(name);
+            existingPreset.setSets(parsedSets);
+            existingPreset.setWorkoutTime(parsedWork);
+            existingPreset.setRestTime(parsedRest);
+            database.updateSavedWorkout(existingPreset);
+        }
+
+        refreshSavedWorkouts();
+        Toast.makeText(this, R.string.preset_saved_toast, Toast.LENGTH_SHORT).show();
+        dialog.dismiss();
+    }
+
+    private void applyPresetToQuickstartFields(SavedWorkout preset) {
+        this.workoutTime = preset.getWorkoutTime();
+        this.restTime = preset.getRestTime();
+        this.sets = preset.getSets();
+        this.isBlockPeriodization = preset.isBlockPeriodization();
+        this.blockPeriodizationTime = preset.getBlockPeriodizationTime();
+        this.blockPeriodizationSets = preset.getBlockPeriodizationSets();
+
+        if (workoutIntervalText != null) {
+            workoutIntervalText.setError(null);
+            workoutIntervalText.setText(formatTime(this.workoutTime));
+        }
+        if (restIntervalText != null) {
+            restIntervalText.setError(null);
+            restIntervalText.setText(formatTime(this.restTime));
+        }
+        if (setsText != null) {
+            setsText.setError(null);
+            setsText.setText(Integer.toString(this.sets));
+        }
+        saveQuickstartPreferences();
+    }
+
+    @Override
+    public void onStartPreset(SavedWorkout workout) {
+        applyPresetToQuickstartFields(workout);
+        launchWorkout(workout);
+    }
+
+    @Override
+    public void onEditPreset(SavedWorkout workout, int position) {
+        showPresetDialog(workout, false);
+    }
+
+    @Override
+    public void onLoadIntoQuickstart(SavedWorkout workout) {
+        applyPresetToQuickstartFields(workout);
+        if (!isQuickstartExpanded) {
+            isQuickstartExpanded = true;
+            settings.edit().putBoolean(getString(R.string.pref_quickstart_expanded), true).apply();
+            applyQuickstartExpandedState();
+        }
+        Toast.makeText(this, R.string.preset_loaded_toast, Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public void onDuplicatePreset(SavedWorkout workout) {
+        SavedWorkout copy = new SavedWorkout(
+                0,
+                workout.getName() + " (Copy)",
+                workout.getWorkoutTime(),
+                workout.getRestTime(),
+                workout.getSets(),
+                workout.isBlockPeriodization(),
+                workout.getBlockPeriodizationTime(),
+                workout.getBlockPeriodizationSets(),
+                0
+        );
+        database.addSavedWorkout(copy);
+        refreshSavedWorkouts();
+    }
+
+    @Override
+    public void onDeletePreset(final SavedWorkout workout, int position) {
+        database.deleteSavedWorkout(workout.getId());
+        refreshSavedWorkouts();
+        View anchor = findViewById(R.id.main_content);
+        if (anchor != null) {
+            Snackbar.make(anchor, R.string.preset_deleted_toast, Snackbar.LENGTH_LONG)
+                    .setAction("UNDO", new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            database.addSavedWorkout(workout);
+                            refreshSavedWorkouts();
+                        }
+                    })
+                    .show();
+        } else {
+            Toast.makeText(this, R.string.preset_deleted_toast, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    public void onSharePreset(SavedWorkout workout) {
+        Intent shareIntent = new Intent(Intent.ACTION_SEND);
+        shareIntent.setType("text/plain");
+        shareIntent.putExtra(Intent.EXTRA_SUBJECT, workout.getName());
+        shareIntent.putExtra(Intent.EXTRA_TEXT, workout.toShareSummary());
+        startActivity(Intent.createChooser(shareIntent, getString(R.string.menu_share)));
+    }
+
+    @Override
+    public void onMovePreset(int fromPosition, int toPosition) {
+        if (fromPosition < 0 || toPosition < 0
+                || fromPosition >= savedWorkouts.size() || toPosition >= savedWorkouts.size()) {
+            return;
+        }
+        Collections.swap(savedWorkouts, fromPosition, toPosition);
+        database.updateSavedWorkoutsOrder(savedWorkouts);
+        if (savedWorkoutsAdapter != null) {
+            savedWorkoutsAdapter.notifyDataSetChanged();
+        }
     }
 }

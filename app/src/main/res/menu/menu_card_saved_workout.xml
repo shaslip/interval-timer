@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/menu_preset_edit"
+        android:title="@string/edit" />
+    <item
+        android:id="@+id/menu_preset_load_quickstart"
+        android:title="@string/menu_load_quickstart" />
+    <item
+        android:id="@+id/menu_preset_duplicate"
+        android:title="@string/menu_duplicate" />
+    <item
+        android:id="@+id/menu_preset_delete"
+        android:title="@string/delete" />
+</menu>

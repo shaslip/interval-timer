@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/card_saved_workout_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="14dp"
+    android:clickable="true"
+    android:focusable="true"
+    android:foreground="?attr/selectableItemBackground"
+    app:cardBackgroundColor="@color/white"
+    app:cardCornerRadius="2dp"
+    app:cardElevation="2dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingLeft="20dp"
+        android:paddingTop="18dp"
+        android:paddingRight="20dp"
+        android:paddingBottom="12dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/preset_name" android:layout_width="0dp"
+                android:layout_height="wrap_content" android:layout_weight="1"
+                android:ellipsize="end" android:maxLines="1"
+                android:textColor="@color/preset_text_primary" android:textSize="24sp" android:textStyle="bold" />
+            <TextView android:id="@+id/preset_total_time" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:layout_marginStart="12dp"
+                android:textColor="@color/preset_text_primary" android:textSize="18sp" />
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:orientation="horizontal">
+            <TextView android:layout_width="64dp" android:layout_height="wrap_content"
+                android:text="@string/label_sets" android:textColor="@color/preset_text_primary" android:textSize="16sp" />
+            <TextView android:id="@+id/preset_sets_value" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:textColor="@color/preset_text_primary" android:textSize="16sp" />
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:orientation="horizontal">
+            <TextView android:layout_width="64dp" android:layout_height="wrap_content"
+                android:text="@string/label_work" android:textColor="@color/preset_text_primary" android:textSize="16sp" />
+            <TextView android:id="@+id/preset_work_value" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:textColor="@color/preset_text_primary" android:textSize="16sp" />
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:orientation="horizontal">
+            <TextView android:layout_width="64dp" android:layout_height="wrap_content"
+                android:text="@string/label_rest" android:textColor="@color/preset_text_primary" android:textSize="16sp" />
+            <TextView android:id="@+id/preset_rest_value" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:textColor="@color/preset_text_primary" android:textSize="16sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageButton android:id="@+id/preset_btn_more" style="@style/SimpleImageButton"
+                android:layout_width="36dp" android:layout_height="36dp" android:padding="6dp"
+                android:contentDescription="@string/edit" android:src="@drawable/ic_more_horiz_24dp" />
+
+            <ImageButton android:id="@+id/preset_btn_share" style="@style/SimpleImageButton"
+                android:layout_width="36dp" android:layout_height="36dp" android:layout_marginStart="20dp"
+                android:padding="6dp" android:contentDescription="@string/menu_share" android:src="@drawable/ic_share_24dp" />
+
+            <LinearLayout android:id="@+id/preset_edit_mode_actions" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:layout_marginStart="12dp"
+                android:gravity="center_vertical" android:orientation="horizontal" android:visibility="gone">
+                <ImageButton android:id="@+id/preset_btn_move_up" style="@style/SimpleImageButton"
+                    android:layout_width="34dp" android:layout_height="34dp" android:padding="5dp" android:src="@drawable/ic_arrow_up_24dp" />
+                <ImageButton android:id="@+id/preset_btn_move_down" style="@style/SimpleImageButton"
+                    android:layout_width="34dp" android:layout_height="34dp" android:padding="5dp" android:src="@drawable/ic_arrow_down_24dp" />
+                <ImageButton android:id="@+id/preset_btn_delete_inline" style="@style/SimpleImageButton"
+                    android:layout_width="34dp" android:layout_height="34dp" android:padding="5dp" android:src="@drawable/ic_delete_24dp" />
+            </LinearLayout>
+
+            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+
+            <LinearLayout android:id="@+id/preset_btn_start" android:layout_width="wrap_content"
+                android:layout_height="38dp" android:background="?attr/selectableItemBackground"
+                android:clickable="true" android:focusable="true" android:gravity="center_vertical"
+                android:orientation="horizontal" android:paddingLeft="10dp" android:paddingRight="6dp">
+                <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_play_arrow_24dp" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp" android:letterSpacing="0.06"
+                    android:text="@string/action_start_upper" android:textColor="@color/preset_action_slate"
+                    android:textSize="15sp" android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</androidx.cardview.widget.CardView>

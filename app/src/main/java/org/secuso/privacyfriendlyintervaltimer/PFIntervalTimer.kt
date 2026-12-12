@@ -32,6 +32,8 @@ class PFIntervalTimer : Application(), Configuration.Provider {
         BackupManager.backupCreator = BackupCreator()
         BackupManager.backupRestorer = BackupRestorer()
         super.onCreate()
+        AppCompatDelegate.setCompatVectorFromResourcesEnabled(true)
+        IntervalTimerApp.createNotificationChannels(this)
     }
 
     override val workManagerConfiguration by lazy {

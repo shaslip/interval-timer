@@ -35,4 +35,27 @@
     </array>
 	
     <color name="ic_launcher_background">#3680BB</color>
+
+    <!-- Screenshot-aligned palette for Quickstart, Presets, Active Timer, and Phase Pop-up -->
+    <color name="slate_header">#546E7A</color>
+    <color name="slate_header_dark">#455A64</color>
+    <color name="home_background">#EAEAEA</color>
+    <color name="preset_text_primary">#212121</color>
+    <color name="preset_text_secondary">#424242</color>
+    <color name="preset_action_slate">#4A6572</color>
+    <color name="flash_yellow">#FDD835</color>
+
+    <color name="workout_active_green">#00DF65</color>
+    <color name="workout_active_green_dark">#0B5E31</color>
+    <color name="workout_phase_label_green">#8CF5B7</color>
+
+    <color name="workout_rest_amber">#FFB300</color>
+    <color name="workout_rest_amber_dark">#B27A00</color>
+    <color name="workout_phase_label_amber">#FFE599</color>
+
+    <color name="workout_prep_blue">#29B6F6</color>
+    <color name="workout_prep_blue_dark">#0277BD</color>
+    <color name="workout_phase_label_blue">#B3E5FC</color>
+
+    <color name="workout_text_dark">#1E1E1E</color>
 </resources>

@@ -1,5 +1,15 @@
 # Changelog
 
+<a id="v1.4.0"></a>
+## [Interval Timer (Privacy Friendly) v1.4.0] - 2026-12-11
+
+### Added
+- Added saved workout presets (`YOUR PRESETS`) on the home screen with one-touch `START`, total workout duration calculation, preset creation/editing/duplication/sharing/reordering, and SQLite persistence compatible with Privacy Friendly Backup.
+- Redesigned the home screen `Quickstart` card with collapsible header, `[-]` / `[+]` steppers for `SETS`, `WORK`, and `REST`, one-tap `SAVE` as preset, and `START` bar.
+- Redesigned the active workout view with full-screen phase color coding, remaining set counter, and `mm:ss` countdown display.
+- Fixed Android 8+ notification channel initialization in `PFIntervalTimer` and added color-coded phase-change heads-up pop-up banner (`[sets] - mm:ss` with Pause/Resume and Dismiss) that auto-hides after 10 seconds or when swiped away.
+
+
 <a id="v1.3"></a>
 ## [Interval Timer (Privacy Friendly) v1.3](https://github.com/SecUSo/privacy-friendly-interval-timer/releases/tag/v1.3) - 2023-09-26
 

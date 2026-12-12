@@ -25,7 +25,7 @@ import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.graphics.PorterDuff;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.LayerDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.preference.PreferenceManager;
@@ -45,6 +45,7 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import org.secuso.privacyfriendlyintervaltimer.R;
+import org.secuso.privacyfriendlyintervaltimer.helpers.TimeFormatUtil;
 import org.secuso.privacyfriendlyintervaltimer.services.TimerService;
 
 import java.util.ArrayList;
@@ -92,7 +93,9 @@ public class WorkoutActivity extends AppCompatActivity {
 
         setContentView(R.layout.activity_workout);
         Toolbar toolbar = (Toolbar) findViewById(R.id.toolbar);
-        setSupportActionBar(toolbar);
+        if (toolbar != null) {
+            setSupportActionBar(toolbar);
+        }
 
         // Bind to LocalService
         Intent intent = new Intent(this, TimerService.class);
@@ -117,13 +120,14 @@ public class WorkoutActivity extends AppCompatActivity {
         }
 
         // Set the gui to workout gui colors if start timer wasn't enabled
-        if(!isStartTimerEnabled(this)) {
-            setWorkoutGuiColors(true);
-        }
+        setPhaseGuiColors(isStartTimerEnabled(this)
+                ? getString(R.string.workout_headline_start_timer)
+                : getString(R.string.workout_headline_workout));
 
         // Register the function of the pause button
         fab = (FloatingActionButton) findViewById(R.id.fab_pause_resume);
-        fab.setOnClickListener(new View.OnClickListener() {
+        fab.setAlpha(0.75f);
+        View.OnClickListener togglePauseListener = new View.OnClickListener() {
             @Override
             public void onClick(View view) {
                 fab.setSelected(!fab.isSelected());
@@ -135,7 +139,12 @@ public class WorkoutActivity extends AppCompatActivity {
                     timerService.resumeTimer();
                 }
             }
-        });
+        };
+        fab.setOnClickListener(togglePauseListener);
+        View centerStack = findViewById(R.id.workout_center_stack);
+        if (centerStack != null) {
+            centerStack.setOnClickListener(togglePauseListener);
+        }
 
         // Set image and flag of the volume button according to the current sound settings
         int volumeImageId = isSoundsMuted(this) ? R.drawable.ic_volume_mute_24dp : R.drawable.ic_volume_loud_24dp;
@@ -225,18 +234,19 @@ public class WorkoutActivity extends AppCompatActivity {
                     String message = intent.getStringExtra("timer_title");
 
                     workoutColors = message.equals(getResources().getString(R.string.workout_headline_workout));
-                    setWorkoutGuiColors(workoutColors);
+                    setPhaseGuiColors(message);
                     workoutTitle.setText(message);
                 }
                 if (intent.getIntExtra("countdown_seconds", -1) != -1) {
                     int seconds = intent.getIntExtra("countdown_seconds", 0);
-                    workoutTimer.setText(Integer.toString(seconds));
+                    workoutTimer.setText(TimeFormatUtil.formatCompact(seconds));
                 }
                 if (intent.getIntExtra("current_set", 0) != 0 && intent.getIntExtra("sets", 0) != 0) {
                     int currentSet = intent.getIntExtra("current_set", 0);
                     int sets = intent.getIntExtra("sets", 0);
+                    int remainingSets = Math.max(1, sets - currentSet + 1);
 
-                    currentSetsInfo.setText(getResources().getString(R.string.workout_info) + ": " + Integer.toString(currentSet) + "/" + Integer.toString(sets));
+                    currentSetsInfo.setText(Integer.toString(remainingSets));
                 }
                 if (intent.getBooleanExtra("workout_finished", false) != false) {
                     showFinishedView();
@@ -244,13 +254,13 @@ public class WorkoutActivity extends AppCompatActivity {
                 if (intent.getLongExtra("new_timer", 0) != 0) {
                     long timerDuration = intent.getLongExtra("new_timer", 0);
                     int seconds = (int) Math.ceil(timerDuration / 1000.0);
-                    workoutTimer.setText(Integer.toString(seconds));
+                    workoutTimer.setText(TimeFormatUtil.formatCompact(seconds));
                     progressBar.setMax((int) timerDuration);
                     progressBar.setProgress((int) timerDuration);
                     this.oldTimeStamp = workoutBlinkingTime + workoutBlinkingTime;
 
                     progressBar.animate().cancel();
-                    progressBar.setAlpha(1.0f);
+                    progressBar.setAlpha(0.35f);
                 }
             }
         }
@@ -283,26 +293,55 @@ public class WorkoutActivity extends AppCompatActivity {
      * @param guiFlip True for workout phase colors, false for rest phase colors
      */
     private void setWorkoutGuiColors(boolean guiFlip) {
-        int textColor = guiFlip ? R.color.white : R.color.black;
-        int backgroundColor = guiFlip ? R.color.lightblue : R.color.white;
-        int progressBackgroundColor = guiFlip ? R.color.white : R.color.lightblue;
-        int buttonColor = guiFlip ? R.color.white : R.color.darkblue;
+        setPhaseGuiColors(guiFlip
+                ? getString(R.string.workout_headline_workout)
+                : getString(R.string.workout_headline_rest));
+    }
 
+    /**
+     * Applies full-screen color theme (background, phase label tint, and system bars) for the active phase.
+     */
+    private void setPhaseGuiColors(String title) {
+        int backgroundColor;
+        int systemBarColor;
+        int phaseLabelColor;
 
-        currentSetsInfo.setTextColor(getResources().getColor(textColor));
-        workoutTitle.setTextColor(getResources().getColor(textColor));
-        workoutTimer.setTextColor(getResources().getColor(textColor));
-        prevTimer.setColorFilter(getResources().getColor(buttonColor));
-        nextTimer.setColorFilter(getResources().getColor(buttonColor));
+        if (getString(R.string.workout_headline_workout).equals(title)) {
+            backgroundColor = R.color.workout_active_green;
+            systemBarColor = R.color.workout_active_green_dark;
+            phaseLabelColor = R.color.workout_phase_label_green;
+        } else if (getString(R.string.workout_headline_start_timer).equals(title)) {
+            backgroundColor = R.color.workout_prep_blue;
+            systemBarColor = R.color.workout_prep_blue_dark;
+            phaseLabelColor = R.color.workout_phase_label_blue;
+        } else {
+            backgroundColor = R.color.workout_rest_amber;
+            systemBarColor = R.color.workout_rest_amber_dark;
+            phaseLabelColor = R.color.workout_phase_label_amber;
+        }
+
+        int darkText = ContextCompat.getColor(this, R.color.workout_text_dark);
+        currentSetsInfo.setTextColor(darkText);
+        workoutTimer.setTextColor(darkText);
+        workoutTitle.setTextColor(ContextCompat.getColor(this, phaseLabelColor));
+        prevTimer.setColorFilter(darkText);
+        nextTimer.setColorFilter(darkText);
 
         View view = findViewById(R.id.workout_content);
-        view.setBackgroundColor(getResources().getColor(backgroundColor));
+        if (view != null) {
+            view.setBackgroundColor(ContextCompat.getColor(this, backgroundColor));
+        }
 
-        LayerDrawable progressBarDrawable = (LayerDrawable) progressBar.getProgressDrawable();
-        Drawable backgroundDrawable = progressBarDrawable.getDrawable(0);
-        Drawable progressDrawable = progressBarDrawable.getDrawable(1);
-        progressDrawable.setColorFilter(ContextCompat.getColor(this, R.color.colorPrimary), PorterDuff.Mode.SRC_IN);
-        backgroundDrawable.setColorFilter(ContextCompat.getColor(this, progressBackgroundColor), PorterDuff.Mode.SRC_IN);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            int barColor = ContextCompat.getColor(this, systemBarColor);
+            getWindow().setStatusBarColor(ContextCompat.getColor(this, backgroundColor));
+            getWindow().setNavigationBarColor(barColor);
+        }
+
+        Drawable progressDrawable = progressBar.getProgressDrawable();
+        if (progressDrawable != null) {
+            progressDrawable.mutate().setColorFilter(darkText, PorterDuff.Mode.SRC_IN);
+        }
 
         //progressBar.setProgressBackgroundTintList(ColorStateList.valueOf(getResources().getColor(progressBackgroundColor)));
     }
@@ -366,29 +405,28 @@ public class WorkoutActivity extends AppCompatActivity {
 
             if(title.equals(getResources().getString(R.string.workout_headline_workout))){
                 timerDuration = timerService.getWorkoutTime();
-                setWorkoutGuiColors(true);
             }
             else if(title.equals(getResources().getString(R.string.workout_headline_start_timer))){
                 timerDuration = timerService.getStartTime();
-                setWorkoutGuiColors(false);
             }
             else if(title.equals(getResources().getString(R.string.workout_headline_rest))){
                 timerDuration = timerService.getRestTime();
-                setWorkoutGuiColors(false);
             }
             else if(title.equals(getResources().getString(R.string.workout_block_periodization_headline))){
                 timerDuration = timerService.getBlockRestTime();
-                setWorkoutGuiColors(false);
             }
+            setPhaseGuiColors(title);
 
-            String time = Long.toString((int) Math.ceil(savedTime / 1000.0));
+            int secondsRemaining = (int) Math.ceil(savedTime / 1000.0);
+            String time = TimeFormatUtil.formatCompact(secondsRemaining);
+            int remainingSets = sets > 0 ? Math.max(1, sets - currentSet + 1) : 1;
 
-            currentSetsInfo.setText(getResources().getString(R.string.workout_info) +": "+Integer.toString(currentSet)+"/"+Integer.toString(sets));
+            currentSetsInfo.setText(Integer.toString(remainingSets));
             workoutTitle.setText(title);
             workoutTimer.setText(time);
             progressBar.setMax((int) timerDuration);
             progressBar.setProgress((int) savedTime);
-            progressBar.setAlpha(1.0f);
+            progressBar.setAlpha(0.35f);
 
             if (isPaused){
                 fab.setImageResource(R.drawable.ic_play_48dp);
@@ -489,7 +527,7 @@ public class WorkoutActivity extends AppCompatActivity {
             timerService.pauseTimer();
         }
         this.workoutTitle.setText(getResources().getString(R.string.workout_headline_done));
-        this.workoutTimer.setText("0");
+        this.workoutTimer.setText("00:00");
         this.fab.hide();
         this.finishedView.setVisibility(View.VISIBLE);
 

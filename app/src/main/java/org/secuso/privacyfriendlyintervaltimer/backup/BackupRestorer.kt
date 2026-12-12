@@ -82,12 +82,22 @@ class BackupRestorer : IBackupRestorer {
                 "org.secuso.privacyfriendlytraining.pref.cancel_workout_check",
                 "org.secuso.privacyfriendlytraining.pref.soundrythm",
                 "org.secuso.privacyfriendlytraining.pref.voicehalftime",
+                "org.secuso.privacyfriendlytraining.pref.sounds_muted",
+                "org.secuso.privacyfriendlytraining.pref.quickstart_expanded",
+                "org.secuso.privacyfriendlytraining.pref.timer_periodization_enabled",
                 "org.secuso.privacyfriendlytraining.pref_keep_screen_on_switch_enabled" -> preferences.putBoolean(name, reader.nextBoolean())
+                "org.secuso.privacyfriendlytraining.pref.timer_workout",
+                "org.secuso.privacyfriendlytraining.pref.timer_rest",
+                "org.secuso.privacyfriendlytraining.pref.timer_set",
+                "org.secuso.privacyfriendlytraining.pref.timer_periodization_time",
+                "org.secuso.privacyfriendlytraining.pref.timer_periodization_set" -> preferences.putInt(name, reader.nextInt())
+                "org.secuso.privacyfriendlytraining.pref.motivation_alert_time" -> preferences.putLong(name, reader.nextLong())
+                "org.secuso.privacyfriendlytraining.pref.motivation_texts" -> preferences.putStringSet(name, readPreferenceSet(reader))
                 "org.secuso.privacyfriendlytraining.pref.weight",
                 "org.secuso.privacyfriendlytraining.pref.gender",
                 "org.secuso.privacyfriendlytraining.pref.age",
                 "org.secuso.privacyfriendlytraining.pref.height" -> preferences.putString(name, reader.nextString())
-                else -> throw RuntimeException("Unknown preference $name")
+                else -> reader.skipValue()
             }
         }
         reader.endObject()

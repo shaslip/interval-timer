@@ -246,7 +246,7 @@
     <string name="pref_overlay_permission_prompted" translatable="false">org.secuso.privacyfriendlytraining.pref.overlay_permission_prompted</string>
     <string name="menu_floating_popup">Floating Background Popup</string>
     <string name="overlay_permission_title">Enable Floating Timer Banner?</string>
-    <string name="overlay_permission_message">Allow \"Display over other apps\" so phase changes show a full-color 10-second floating popup banner while the app is in the background.</string>
+    <string name="overlay_permission_message">Allow \"Display over other apps\" so phase changes show a full-color 5-second floating popup banner while the app is in the background.</string>
     <string name="overlay_permission_enable">Enable</string>
     <string name="overlay_permission_skip">Not now</string>
     <string name="overlay_permission_already_enabled">Floating background popup is enabled</string>

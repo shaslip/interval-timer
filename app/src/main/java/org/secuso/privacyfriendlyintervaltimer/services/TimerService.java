@@ -104,7 +104,7 @@ public class TimerService extends Service {
     //Notification variables
     private static final int NOTIFICATION_ID = 1;
     private static final int POPUP_NOTIFICATION_ID = 2;
-    private static final long POPUP_AUTO_DISMISS_MS = 10000L;
+    private static final long POPUP_AUTO_DISMISS_MS = 5000L;
     private NotificationCompat.Builder notiBuilder = null;
     private NotificationManager notiManager = null;
     private PowerManager.WakeLock wakeLock = null;
@@ -816,7 +816,7 @@ public class TimerService extends Service {
     }
 
     /**
-     * Dismisses ONLY the 10-second floating / heads-up phase-change popup while keeping the
+     * Dismisses ONLY the 5-second floating / heads-up phase-change popup while keeping the
      * ongoing foreground service notification (NOTIFICATION_ID) alive in the swipe-down shade.
      */
     private void dismissPhasePopup() {

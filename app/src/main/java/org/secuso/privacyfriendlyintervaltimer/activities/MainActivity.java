@@ -320,6 +320,7 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
         @Override
         public void onServiceDisconnected(ComponentName arg0) {
             serviceBound = false;
+            timerService = null;
         }
     };
 
@@ -483,15 +484,18 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
         if (serviceBound) {
             unbindService(serviceConnection);
             serviceBound = false;
+            timerService = null;
         }
     }
 
     @Override
     public void onDestroy() {
-        if (timerService != null) {
-            timerService.setIsAppInBackground(false);
+        if (!TimerService.isAnyWorkoutActive() && isFinishing()) {
+            if (timerService != null) {
+                timerService.setIsAppInBackground(false);
+            }
+            stopService(new Intent(this, TimerService.class));
         }
-        stopService(new Intent(this, TimerService.class));
         super.onDestroy();
     }
 
@@ -764,16 +768,20 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
     }
 
     private void launchWorkout(SavedWorkout workout) {
+        Intent serviceIntent = new Intent(this, TimerService.class);
         if (timerService == null) {
             pendingWorkoutToLaunch = workout;
-            Intent bindIntent = new Intent(this, TimerService.class);
-            startService(bindIntent);
-            bindService(bindIntent, serviceConnection, Context.BIND_AUTO_CREATE);
+            startService(serviceIntent);
+            bindService(serviceIntent, serviceConnection, Context.BIND_AUTO_CREATE);
             return;
         }
 
+        // Always ensure TimerService is in the started foreground-ready state before starting a workout
+        ContextCompat.startForegroundService(this, serviceIntent);
+
         long initialCountdown = Math.max(0, workout.getStartTime());
         timerService.startWorkout(
+                workout.getName(),
                 workout.getWorkoutTime(),
                 workout.getRestTime(),
                 initialCountdown,
@@ -784,6 +792,7 @@ public class MainActivity extends BaseActivity implements SavedWorkoutsAdapter.O
         );
         intent = new Intent(this, WorkoutActivity.class);
         intent.putExtra("has_start_timer", initialCountdown > 0);
+        intent.putExtra("workout_session_id", timerService.getWorkoutSessionId());
         this.startActivity(intent);
     }
 

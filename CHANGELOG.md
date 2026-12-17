@@ -1,5 +1,13 @@
 # Changelog
 
+<a id="v1.4.2"></a>
+## [Interval Timer (Privacy Friendly) v1.4.2] - 2026-12-16
+
+### Fixed
+- Added an always-on persistent foreground workout notification in the swipe-down notification shade showing the active preset/phase, remaining sets, live `mm:ss` countdown, and Pause/Resume controls from second 0 (`FOREGROUND_SERVICE_IMMEDIATE`), decoupled from the 10-second background phase-change popup so dismissing or timing out the popup never removes the shade timer or stops foreground service protection.
+- Fixed multi-workout lifecycle and background-freeze bugs when switching between presets (e.g., "Small" → "Large" → "Small"): paired `WorkoutActivity` `onStart()`/`onStop()` service binding symmetrically, prevented `MainActivity.onDestroy()` and delayed previous-session `WorkoutActivity.onDestroy()` callbacks from stopping or clobbering active workouts, added `singleTask` `onNewIntent` UI/session reset, cleanly canceled prior `CountDownTimer`s/callbacks on `startWorkout()`, and held a bounded `PARTIAL_WAKE_LOCK` during active unpaused countdowns.
+
+
 <a id="v1.4.1"></a>
 ## [Interval Timer (Privacy Friendly) v1.4.1] - 2026-12-11
 

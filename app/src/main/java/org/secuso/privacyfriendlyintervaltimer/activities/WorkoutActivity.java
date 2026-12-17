@@ -84,6 +84,8 @@ public class WorkoutActivity extends AppCompatActivity {
     private final BroadcastReceiver timeReceiver = new BroadcastReceiver();
     private TimerService timerService = null;
     private boolean serviceBound = false;
+    private boolean receiverRegistered = false;
+    private long boundWorkoutSessionId = 0L;
 
 
     @Override
@@ -97,9 +99,9 @@ public class WorkoutActivity extends AppCompatActivity {
             setSupportActionBar(toolbar);
         }
 
-        // Bind to LocalService
-        Intent intent = new Intent(this, TimerService.class);
-        bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE);
+        if (getIntent() != null) {
+            boundWorkoutSessionId = getIntent().getLongExtra("workout_session_id", 0L);
+        }
 
         // Initialize all GUI variables
         this.caloriesNumber = (TextView) this.findViewById(R.id.workout_finished_calories_number);
@@ -131,11 +133,15 @@ public class WorkoutActivity extends AppCompatActivity {
         View.OnClickListener togglePauseListener = new View.OnClickListener() {
             @Override
             public void onClick(View view) {
-                fab.setSelected(!fab.isSelected());
-                if (fab.isSelected() && timerService != null){
+                if (timerService == null) {
+                    return;
+                }
+                if (!timerService.getIsPaused()) {
+                    fab.setSelected(true);
                     fab.setImageResource(R.drawable.ic_play_48dp);
                     timerService.pauseTimer();
-                } else if (timerService != null) {
+                } else {
+                    fab.setSelected(false);
                     fab.setImageResource(R.drawable.ic_pause_48dp);
                     timerService.resumeTimer();
                 }
@@ -171,6 +177,38 @@ public class WorkoutActivity extends AppCompatActivity {
     }
 
 
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null) {
+            boundWorkoutSessionId = intent.getLongExtra("workout_session_id", boundWorkoutSessionId);
+        }
+        resetActiveWorkoutUiForNewSession();
+        if (timerService != null) {
+            if (boundWorkoutSessionId == 0L || timerService.isWorkoutActive()) {
+                boundWorkoutSessionId = timerService.getWorkoutSessionId();
+            }
+            timerService.setIsAppInBackground(false, boundWorkoutSessionId);
+            updateGUI();
+        }
+    }
+
+    private void resetActiveWorkoutUiForNewSession() {
+        if (finishedView != null) {
+            finishedView.setVisibility(View.GONE);
+        }
+        TextView finishButton = (TextView) findViewById(R.id.finish_workout);
+        if (finishButton != null) {
+            finishButton.setEnabled(true);
+        }
+        if (fab != null) {
+            fab.show();
+            fab.setSelected(false);
+            fab.setImageResource(R.drawable.ic_pause_48dp);
+        }
+    }
+
     /**
      * Defines callbacks for service binding, passed to bindService()
      * Performs an initial GUI update when connection is established.
@@ -183,13 +221,17 @@ public class WorkoutActivity extends AppCompatActivity {
             timerService = binder.getService();
             serviceBound = true;
 
-            timerService.setIsAppInBackground(false);
+            if (boundWorkoutSessionId == 0L || timerService.isWorkoutActive()) {
+                boundWorkoutSessionId = timerService.getWorkoutSessionId();
+            }
+            timerService.setIsAppInBackground(false, boundWorkoutSessionId);
             updateGUI();
         }
 
         @Override
         public void onServiceDisconnected(ComponentName arg0) {
             serviceBound = false;
+            timerService = null;
         }
     };
 
@@ -245,9 +287,14 @@ public class WorkoutActivity extends AppCompatActivity {
                 if (intent.getIntExtra("current_set", 0) != 0 && intent.getIntExtra("sets", 0) != 0) {
                     int currentSet = intent.getIntExtra("current_set", 0);
                     int sets = intent.getIntExtra("sets", 0);
-                    int remainingSets = Math.max(1, sets - currentSet + 1);
+                    int remainingSets = TimeFormatUtil.computeRemainingSets(currentSet, sets);
 
                     currentSetsInfo.setText(Integer.toString(remainingSets));
+                }
+                if (intent.hasExtra("is_paused") && fab != null) {
+                    boolean paused = intent.getBooleanExtra("is_paused", false);
+                    fab.setSelected(paused);
+                    fab.setImageResource(paused ? R.drawable.ic_play_48dp : R.drawable.ic_pause_48dp);
                 }
                 if (intent.getBooleanExtra("workout_finished", false) != false) {
                     showFinishedView();
@@ -440,6 +487,12 @@ public class WorkoutActivity extends AppCompatActivity {
 
             if(title.equals(getResources().getString(R.string.workout_headline_done))){
                 showFinishedView();
+            } else if (finishedView != null && finishedView.getVisibility() == View.VISIBLE) {
+                resetActiveWorkoutUiForNewSession();
+                if (isPaused) {
+                    fab.setImageResource(R.drawable.ic_play_48dp);
+                    fab.setSelected(true);
+                }
             }
         }
     }
@@ -556,14 +609,29 @@ public class WorkoutActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (!serviceBound) {
+            Intent bindIntent = new Intent(this, TimerService.class);
+            bindService(bindIntent, serviceConnection, Context.BIND_AUTO_CREATE);
+        }
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
+
+        if (isFinishing() && timerService != null) {
+            timerService.workoutClosed(boundWorkoutSessionId);
+            timerService.setCancelAlert(false);
+        }
 
         // Unbind from the service
         if (serviceBound) {
             unbindService(serviceConnection);
             serviceBound = false;
         }
+        timerService = null;
     }
 
     /**
@@ -574,10 +642,13 @@ public class WorkoutActivity extends AppCompatActivity {
         super.onResume();
 
         if(timerService != null){
-            timerService.setIsAppInBackground(false);
+            timerService.setIsAppInBackground(false, boundWorkoutSessionId);
         }
         updateGUI();
-        ContextCompat.registerReceiver(this, timeReceiver, new IntentFilter(TimerService.COUNTDOWN_BROADCAST), ContextCompat.RECEIVER_EXPORTED);
+        if (!receiverRegistered) {
+            ContextCompat.registerReceiver(this, timeReceiver, new IntentFilter(TimerService.COUNTDOWN_BROADCAST), ContextCompat.RECEIVER_EXPORTED);
+            receiverRegistered = true;
+        }
     }
 
     /**
@@ -587,10 +658,13 @@ public class WorkoutActivity extends AppCompatActivity {
     public void onPause() {
         super.onPause();
 
-        if(timerService != null){
-            timerService.setIsAppInBackground(true);
+        if (!isFinishing() && timerService != null) {
+            timerService.setIsAppInBackground(true, boundWorkoutSessionId);
         }
-        unregisterReceiver(timeReceiver);
+        if (receiverRegistered) {
+            unregisterReceiver(timeReceiver);
+            receiverRegistered = false;
+        }
     }
 
     /**
@@ -599,7 +673,7 @@ public class WorkoutActivity extends AppCompatActivity {
     @Override
     public void onDestroy() {
         if(timerService != null){
-            timerService.workoutClosed();
+            timerService.workoutClosed(boundWorkoutSessionId);
             timerService.setCancelAlert(false);
         }
         super.onDestroy();

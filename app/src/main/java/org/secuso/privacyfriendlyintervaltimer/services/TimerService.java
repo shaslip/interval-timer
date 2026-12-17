@@ -17,7 +17,10 @@ import android.os.Build;
 import android.os.CountDownTimer;
 import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
 import android.preference.PreferenceManager;
+import android.view.View;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
@@ -55,8 +58,12 @@ public class TimerService extends Service {
     //Broadcast action identifier for the broadcasted service messages
     public static final String COUNTDOWN_BROADCAST = "org.secuso.privacyfriendlytraining.COUNTDOWN";
     public static final String NOTIFICATION_BROADCAST = "org.secuso.privacyfriendlytraining.NOTIFICATION";
+    public static final String NOTIFICATION_POPUP_PAUSE_BROADCAST = "org.secuso.privacyfriendlytraining.NOTIFICATION_POPUP_PAUSE";
     public static final String NOTIFICATION_CLOSE_BROADCAST = "org.secuso.privacyfriendlytraining.NOTIFICATION_CLOSE";
     public static final String NOTIFICATION_SWIPED_BROADCAST = "org.secuso.privacyfriendlytraining.NOTIFICATION_SWIPED";
+
+    private static final long COUNTDOWN_TICK_INTERVAL_MS = 25L;
+    private static final long MAX_WAKELOCK_HOLD_MS = 4 * 60 * 60 * 1000L; // 4h safety cap
 
     //Binder given to clients
     private final IBinder mBinder = new LocalBinder();
@@ -79,31 +86,46 @@ public class TimerService extends Service {
     //Values during the workout
     private long savedTime = 0;
     private int currentSet = 1;
+    private long workoutSessionId = 0L;
+    private String currentWorkoutName = "";
 
     //Timer Flags
+    private static volatile boolean anyWorkoutActive = false;
     private boolean isBlockPeriodization = false;
     private boolean isStarttimer = false;
     private boolean isWorkout = false;
     private boolean isPaused = false;
     private boolean isCancelAlert = false;
+    private boolean isWorkoutActive = false;
 
     //Broadcast string messages
     private String currentTitle = "";
 
     //Notification variables
     private static final int NOTIFICATION_ID = 1;
+    private static final int POPUP_NOTIFICATION_ID = 2;
     private static final long POPUP_AUTO_DISMISS_MS = 10000L;
     private NotificationCompat.Builder notiBuilder = null;
     private NotificationManager notiManager = null;
+    private PowerManager.WakeLock wakeLock = null;
     private boolean isAppInBackground = false;
     private boolean isPopupVisible = false;
     private boolean isForegroundActive = false;
     private PhasePopupOverlayManager overlayManager = null;
-    private final Handler popupHandler = new Handler();
+    private final Handler popupHandler = new Handler(Looper.getMainLooper());
     private final Runnable autoDismissPopupRunnable = new Runnable() {
         @Override
         public void run() {
             dismissPhasePopup();
+        }
+    };
+    private final Runnable backgroundEntryPopupRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (isAppInBackground && isWorkoutActive && sets > 0 && !currentTitle.isEmpty()) {
+                int time = isDonePhase() ? 0 : (int) Math.ceil(savedTime / 1000.0);
+                triggerPhasePopup(time);
+            }
         }
     };
 
@@ -126,24 +148,30 @@ public class TimerService extends Service {
 
         IntentFilter notificationFilter = new IntentFilter();
         notificationFilter.addAction(NOTIFICATION_BROADCAST);
+        notificationFilter.addAction(NOTIFICATION_POPUP_PAUSE_BROADCAST);
         notificationFilter.addAction(NOTIFICATION_CLOSE_BROADCAST);
         notificationFilter.addAction(NOTIFICATION_SWIPED_BROADCAST);
         ContextCompat.registerReceiver(this, notificationReceiver, notificationFilter, ContextCompat.RECEIVER_EXPORTED);
 
-        notiBuilder = new NotificationCompat.Builder(this, IntervalTimerApp.POPUP_CHANNEL_ID);
+        notiBuilder = new NotificationCompat.Builder(this, IntervalTimerApp.CHANNEL_ID);
         notiManager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm != null) {
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "IntervalTimer::WorkoutWakeLock");
+            wakeLock.setReferenceCounted(false);
+        }
         overlayManager = new PhasePopupOverlayManager(this, new PhasePopupOverlayManager.Callback() {
             @Override
             public void onTogglePauseClicked() {
-                if (!currentTitle.equals(getString(R.string.workout_headline_done)) && !isCancelAlert) {
-                    int secondsUntilFinished = (int) Math.ceil(savedTime / 1000.0);
+                if (!isDonePhase() && !isCancelAlert && isWorkoutActive) {
                     if (isPaused) {
                         resumeTimer();
                     } else {
                         pauseTimer();
                     }
                     schedulePopupAutoDismiss();
-                    updateNotification(secondsUntilFinished, false);
+                    int secondsUntilFinished = (int) Math.ceil(savedTime / 1000.0);
+                    updatePhasePopup(secondsUntilFinished, false);
                 }
             }
 
@@ -170,16 +198,16 @@ public class TimerService extends Service {
                 dismissPhasePopup();
                 return;
             }
-            if(!currentTitle.equals(getString(R.string.workout_headline_done)) && !isCancelAlert){
-                int secondsUntilFinished = (int) Math.ceil(savedTime / 1000.0);
-                if(isPaused){
+            if (!isDonePhase() && !isCancelAlert && isWorkoutActive) {
+                if (isPaused) {
                     resumeTimer();
-                    schedulePopupAutoDismiss();
-                    updateNotification(secondsUntilFinished, false);
-                }
-                else {
+                } else {
                     pauseTimer();
+                }
+                if (NOTIFICATION_POPUP_PAUSE_BROADCAST.equals(action) || isPopupVisible) {
                     schedulePopupAutoDismiss();
+                    int secondsUntilFinished = (int) Math.ceil(savedTime / 1000.0);
+                    updatePhasePopup(secondsUntilFinished, false);
                 }
             }
         }
@@ -199,22 +227,78 @@ public class TimerService extends Service {
 
     @Override
     public void onDestroy() {
-        if(workoutTimer != null){
-            workoutTimer.cancel();
-        }
-        if(restTimer != null){
-            restTimer.cancel();
-        }
+        cancelTimersInternal();
+        popupHandler.removeCallbacksAndMessages(null);
+        setWorkoutActiveState(false);
+        releaseWakeLock();
         dismissPhasePopup();
-        stopForegroundCompat();
+        stopOngoingNotificationAndForeground();
         saveStatistics();
+        if (mediaPlayer != null) {
+            try {
+                if (mediaPlayer.isPlaying()) {
+                    mediaPlayer.stop();
+                }
+                mediaPlayer.release();
+            } catch (Exception ignored) {
+            }
+            mediaPlayer = null;
+        }
         unregisterReceiver(notificationReceiver);
         super.onDestroy();
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        return super.onStartCommand(intent, flags, startId);
+        return START_NOT_STICKY;
+    }
+
+    private void cancelTimersInternal() {
+        if (workoutTimer != null) {
+            workoutTimer.cancel();
+            workoutTimer = null;
+        }
+        if (restTimer != null) {
+            restTimer.cancel();
+            restTimer = null;
+        }
+    }
+
+    private void acquireWakeLock() {
+        if (wakeLock != null && !wakeLock.isHeld()) {
+            try {
+                wakeLock.acquire(MAX_WAKELOCK_HOLD_MS);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void releaseWakeLock() {
+        if (wakeLock != null && wakeLock.isHeld()) {
+            try {
+                wakeLock.release();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void setWorkoutActiveState(boolean active) {
+        this.isWorkoutActive = active;
+        anyWorkoutActive = active;
+    }
+
+    public static boolean isAnyWorkoutActive() {
+        return anyWorkoutActive;
+    }
+
+    private boolean isDonePhase() {
+        return currentTitle != null && currentTitle.equals(getString(R.string.workout_headline_done));
+    }
+
+    private Intent newCountdownBroadcast() {
+        Intent broadcast = new Intent(COUNTDOWN_BROADCAST);
+        broadcast.setPackage(getPackageName());
+        return broadcast;
     }
 
 
@@ -232,7 +316,7 @@ public class TimerService extends Service {
      */
     private CountDownTimer createWorkoutTimer(final long duration) {
 
-        return new CountDownTimer(duration, 10) {
+        return new CountDownTimer(duration, COUNTDOWN_TICK_INTERVAL_MS) {
             int lastBroadcastedSecond = (int) Math.ceil(duration / 1000.0);
 
 
@@ -246,21 +330,25 @@ public class TimerService extends Service {
                 int secondsUntilFinished = (int) Math.ceil(millisUntilFinished / 1000.0);
                 savedTime = millisUntilFinished;
 
-                Intent broadcast = new Intent(COUNTDOWN_BROADCAST)
-                        .putExtra("onTickMillis", millisUntilFinished);
-
-                if(lastBroadcastedSecond > secondsUntilFinished) // send and play sound only every minute
+                boolean secondChanged = lastBroadcastedSecond > secondsUntilFinished;
+                if (secondChanged) // send and play sound only every minute
                 {
-                    broadcast.putExtra("timer_title", currentTitle)
-                             .putExtra("countdown_seconds", secondsUntilFinished);
-
                     lastBroadcastedSecond = secondsUntilFinished;
 
                     playSound(secondsUntilFinished, true);
                     updateNotification(secondsUntilFinished);
                     timeSpentWorkingOut += 1;
                 }
-                sendBroadcast(broadcast);
+
+                if (!isAppInBackground || secondChanged) {
+                    Intent broadcast = newCountdownBroadcast()
+                            .putExtra("onTickMillis", millisUntilFinished);
+                    if (secondChanged) {
+                        broadcast.putExtra("timer_title", currentTitle)
+                                 .putExtra("countdown_seconds", secondsUntilFinished);
+                    }
+                    sendBroadcast(broadcast);
+                }
             }
 
 
@@ -271,13 +359,13 @@ public class TimerService extends Service {
              */
             @Override
             public void onFinish() {
-                Intent broadcast = new Intent(COUNTDOWN_BROADCAST);
+                Intent broadcast = newCountdownBroadcast();
 
                 caloriesBurned += caloriesPerExercise;
 
                 if(currentSet < sets) {
                     long nextPhaseMillis;
-                    if (isBlockPeriodization && currentSet % blockPeriodizationSets == 0) {
+                    if (isBlockPeriodization && blockPeriodizationSets > 0 && currentSet % blockPeriodizationSets == 0) {
                         currentTitle = getResources().getString(R.string.workout_block_periodization_headline);
                         nextPhaseMillis = blockPeriodizationTime;
                         broadcast.putExtra("timer_title", currentTitle)
@@ -299,14 +387,21 @@ public class TimerService extends Service {
                     sendBroadcast(broadcast);
                     isWorkout = false;
                     timeSpentWorkingOut += 1;
-                    triggerPhasePopup((int) Math.ceil(nextPhaseMillis / 1000.0));
+                    if (nextPhaseMillis > 0) {
+                        int nextSeconds = (int) Math.ceil(nextPhaseMillis / 1000.0);
+                        updateOngoingNotification(nextSeconds);
+                        triggerPhasePopup(nextSeconds);
+                    }
                     restTimer.start();
                 }
                 else {
                     currentTitle = getResources().getString(R.string.workout_headline_done);
                     savedTime = 0;
-                    triggerPhasePopup(0);
-                    broadcast = new Intent(COUNTDOWN_BROADCAST)
+                    isWorkout = false;
+                    setWorkoutActiveState(false);
+                    releaseWakeLock();
+                    handleWorkoutCompletedNotifications();
+                    broadcast = newCountdownBroadcast()
                         .putExtra("timer_title", currentTitle)
                         .putExtra("workout_finished", true);
                     sendBroadcast(broadcast);
@@ -328,7 +423,7 @@ public class TimerService extends Service {
      */
     private CountDownTimer createRestTimer(final long duration) {
 
-        return new CountDownTimer(duration, 10) {
+        return new CountDownTimer(duration, COUNTDOWN_TICK_INTERVAL_MS) {
             int lastBroadcastedSecond = (int) Math.ceil(duration / 1000.0);
 
             /**
@@ -342,21 +437,25 @@ public class TimerService extends Service {
 
                 savedTime = millisUntilFinished;
 
-                Intent broadcast = new Intent(COUNTDOWN_BROADCAST)
-                        .putExtra("onTickMillis", millisUntilFinished);
-
-                if(lastBroadcastedSecond > secondsUntilFinished) // send and play sound only every minute
+                boolean secondChanged = lastBroadcastedSecond > secondsUntilFinished;
+                if (secondChanged) // send and play sound only every minute
                 {
-                    broadcast.putExtra("timer_title", currentTitle)
-                             .putExtra("countdown_seconds", secondsUntilFinished);
-
                     lastBroadcastedSecond = secondsUntilFinished;
 
                     playSound(secondsUntilFinished, false);
                     updateNotification(secondsUntilFinished);
                     timeSpentWorkingOut += 1;
                 }
-                sendBroadcast(broadcast);
+
+                if (!isAppInBackground || secondChanged) {
+                    Intent broadcast = newCountdownBroadcast()
+                            .putExtra("onTickMillis", millisUntilFinished);
+                    if (secondChanged) {
+                        broadcast.putExtra("timer_title", currentTitle)
+                                 .putExtra("countdown_seconds", secondsUntilFinished);
+                    }
+                    sendBroadcast(broadcast);
+                }
             }
 
             /**
@@ -364,7 +463,7 @@ public class TimerService extends Service {
              */
             @Override
             public void onFinish() {
-                Intent broadcast = new Intent(COUNTDOWN_BROADCAST);
+                Intent broadcast = newCountdownBroadcast();
 
                 if(isStarttimer){
                     isStarttimer = false;
@@ -383,7 +482,9 @@ public class TimerService extends Service {
 
                 sendBroadcast(broadcast);
                 isWorkout = true;
-                triggerPhasePopup((int) Math.ceil(workoutTime / 1000.0));
+                int nextSeconds = (int) Math.ceil(workoutTime / 1000.0);
+                updateOngoingNotification(nextSeconds);
+                triggerPhasePopup(nextSeconds);
 
                 workoutTimer = createWorkoutTimer(workoutTime);
                 workoutTimer.start();
@@ -406,6 +507,23 @@ public class TimerService extends Service {
      */
     public void startWorkout(long workoutTime, long restTime, long startTime, int sets,
                              boolean isBlockPeriodization, long blockPeriodizationTime, int blockPeriodizationSets) {
+        startWorkout("", workoutTime, restTime, startTime, sets,
+                isBlockPeriodization, blockPeriodizationTime, blockPeriodizationSets);
+    }
+
+    public void startWorkout(String workoutName, long workoutTime, long restTime, long startTime, int sets,
+                             boolean isBlockPeriodization, long blockPeriodizationTime, int blockPeriodizationSets) {
+        // Cleanly cancel any previously running or paused workout session before starting a new one
+        cancelTimersInternal();
+        popupHandler.removeCallbacks(autoDismissPopupRunnable);
+        popupHandler.removeCallbacks(backgroundEntryPopupRunnable);
+        dismissPhasePopup();
+        if (this.timeSpentWorkingOut > 0 || this.caloriesBurned > 0) {
+            saveStatistics();
+        }
+
+        this.workoutSessionId += 1L;
+        this.currentWorkoutName = workoutName != null ? workoutName.trim() : "";
         this.blockPeriodizationTime = blockPeriodizationTime*1000;
         this.blockPeriodizationSets = blockPeriodizationSets;
         this.isBlockPeriodization = isBlockPeriodization;
@@ -417,10 +535,12 @@ public class TimerService extends Service {
         this.timeSpentWorkingOut = 0;
         this.caloriesBurned = 0;
         this.caloriesPerExercise = calculateUserCalories((float) workoutTime);
+        this.isPaused = false;
+        this.isCancelAlert = false;
+        setWorkoutActiveState(true);
+        this.isAppInBackground = false;
 
-        this.workoutTimer = createWorkoutTimer(this.workoutTime);
-        this.restTimer = createRestTimer(this.startTime);
-
+        acquireWakeLock();
 
         //Use rest timer as a start timer before the workout begins
         if(startTime != 0){
@@ -429,12 +549,17 @@ public class TimerService extends Service {
             isWorkout = false;
             isStarttimer = true;
 
-            restTimer.start();
+            updateOngoingNotification((int) Math.ceil(this.savedTime / 1000.0));
+            this.restTimer = createRestTimer(this.startTime);
+            this.restTimer.start();
         } else {
             this.savedTime = this.workoutTime;
             this.currentTitle = getResources().getString(R.string.workout_headline_workout);
             isWorkout = true;
+            isStarttimer = false;
 
+            updateOngoingNotification((int) Math.ceil(this.savedTime / 1000.0));
+            this.workoutTimer = createWorkoutTimer(this.workoutTime);
             this.workoutTimer.start();
         }
     }
@@ -444,14 +569,19 @@ public class TimerService extends Service {
      * Pause the currently working timer
      */
     public void pauseTimer() {
-        if(isWorkout && workoutTimer != null) {
-            this.workoutTimer.cancel();
-        }
-        else if (restTimer !=null) {
-            this.restTimer.cancel();
+        cancelTimersInternal();
+        releaseWakeLock();
+        if (isDonePhase()) {
+            setWorkoutActiveState(false);
+            isPaused = true;
+            dismissPhasePopup();
+            stopOngoingNotificationAndForeground();
+            return;
         }
         isPaused = true;
-        updateNotification((int) Math.ceil(savedTime / 1000.0));
+        int secondsRemaining = (int) Math.ceil(savedTime / 1000.0);
+        updateNotification(secondsRemaining);
+        sendBroadcast(newCountdownBroadcast().putExtra("is_paused", true));
     }
 
 
@@ -459,21 +589,28 @@ public class TimerService extends Service {
      * Resume the currently working timer
      */
     public void resumeTimer() {
+        if (isDonePhase() || !isWorkoutActive) {
+            return;
+        }
+        cancelTimersInternal();
+        isPaused = false;
+        acquireWakeLock();
+        long resumeDuration = Math.max(0L, savedTime);
         if(isWorkout){
-            this.workoutTimer = createWorkoutTimer(savedTime);
+            this.workoutTimer = createWorkoutTimer(resumeDuration);
             this.workoutTimer.start();
         }
         else {
-            this.restTimer = createRestTimer(savedTime);
+            this.restTimer = createRestTimer(resumeDuration);
             this.restTimer.start();
         }
 
-        int secondsUntilFinished = (int) Math.ceil(savedTime / 1000.0);
-        Intent broadcast = new Intent(COUNTDOWN_BROADCAST)
-                .putExtra("countdown_seconds", secondsUntilFinished);
+        int secondsUntilFinished = (int) Math.ceil(resumeDuration / 1000.0);
+        updateNotification(secondsUntilFinished);
+        Intent broadcast = newCountdownBroadcast()
+                .putExtra("countdown_seconds", secondsUntilFinished)
+                .putExtra("is_paused", false);
         sendBroadcast(broadcast);
-
-        isPaused = false;
     }
 
 
@@ -483,32 +620,31 @@ public class TimerService extends Service {
     public void nextTimer() {
         //If user is not in the final workout switch to rest phase
         if(isWorkout && currentSet < sets && restTime != 0) {
-            this.workoutTimer.cancel();
+            cancelTimersInternal();
             isWorkout = false;
 
             //Check if the next rest phase is normal or a block rest
-            long time = (isBlockPeriodization && currentSet % blockPeriodizationSets == 0) ? this.blockPeriodizationTime : this.restTime;
-            this.currentTitle = (isBlockPeriodization && currentSet % blockPeriodizationSets == 0) ?
+            boolean useBlockRest = isBlockPeriodization && blockPeriodizationSets > 0 && currentSet % blockPeriodizationSets == 0;
+            long time = useBlockRest ? this.blockPeriodizationTime : this.restTime;
+            this.currentTitle = useBlockRest ?
                     getResources().getString(R.string.workout_block_periodization_headline) : getResources().getString(R.string.workout_headline_rest);
+            this.savedTime = time;
 
-            Intent broadcast = new Intent(COUNTDOWN_BROADCAST)
+            Intent broadcast = newCountdownBroadcast()
                     .putExtra("timer_title", currentTitle)
                     .putExtra("new_timer", time);
 
-            if(isPaused){
-                this.savedTime = time;
-            }
-            else {
+            if(!isPaused){
                 restTimer = createRestTimer(time);
                 restTimer.start();
             }
+            updateNotification((int) Math.ceil(time / 1000.0));
             sendBroadcast(broadcast);
         }
 
         //If user is in the rest phase or the rest phase is 0 switch to the workout phase
         else if (currentSet < sets){
-            this.restTimer.cancel();
-            this.workoutTimer.cancel();
+            cancelTimersInternal();
             isWorkout = true;
 
             this.currentTitle = getResources().getString(R.string.workout_headline_workout);
@@ -516,20 +652,19 @@ public class TimerService extends Service {
             //If rest timer was used as a start timer, ignore the first set increase
             if(isStarttimer){ this.isStarttimer = false; }
             else { this.currentSet += 1; }
+            this.savedTime = workoutTime;
 
-            Intent broadcast = new Intent(COUNTDOWN_BROADCAST)
+            Intent broadcast = newCountdownBroadcast()
                     .putExtra("timer_title", currentTitle)
                     .putExtra("current_set", currentSet)
                     .putExtra("new_timer", workoutTime)
                     .putExtra("sets", sets);
 
-            if(isPaused){
-                this.savedTime = workoutTime;
-            }
-            else {
+            if(!isPaused){
                 workoutTimer = createWorkoutTimer(workoutTime);
                 workoutTimer.start();
             }
+            updateNotification((int) Math.ceil(workoutTime / 1000.0));
             sendBroadcast(broadcast);
         }
     }
@@ -542,67 +677,64 @@ public class TimerService extends Service {
 
         //If user is not in the first workout phase go back to the rest phase
         if (isWorkout && currentSet >= 2 && restTime != 0) {
-            this.workoutTimer.cancel();
+            cancelTimersInternal();
             isWorkout = false;
             this.currentSet -= 1;
 
-            long time = (isBlockPeriodization && currentSet % blockPeriodizationSets == 0) ? this.blockPeriodizationTime : this.restTime;
-            this.currentTitle = (isBlockPeriodization && currentSet % blockPeriodizationSets == 0) ?
+            boolean useBlockRest = isBlockPeriodization && blockPeriodizationSets > 0 && currentSet % blockPeriodizationSets == 0;
+            long time = useBlockRest ? this.blockPeriodizationTime : this.restTime;
+            this.currentTitle = useBlockRest ?
                     getResources().getString(R.string.workout_block_periodization_headline) : getResources().getString(R.string.workout_headline_rest);
+            this.savedTime = time;
 
-            Intent broadcast = new Intent(COUNTDOWN_BROADCAST)
+            Intent broadcast = newCountdownBroadcast()
                     .putExtra("timer_title", currentTitle)
                     .putExtra("sets", sets)
                     .putExtra("new_timer", time)
                     .putExtra("current_set", currentSet);
 
-            if(isPaused){
-                this.savedTime = time;
-            }
-            else {
+            if(!isPaused){
                 restTimer = createRestTimer(time);
                 restTimer.start();
             }
+            updateNotification((int) Math.ceil(time / 1000.0));
             sendBroadcast(broadcast);
         }
 
         //If user is in the first workout phase, just reset the timer
         else if(isWorkout && currentSet == 1) {
-            Intent broadcast = new Intent(COUNTDOWN_BROADCAST)
+            this.savedTime = workoutTime;
+            Intent broadcast = newCountdownBroadcast()
                 .putExtra("new_timer", workoutTime);
 
-            if(isPaused){
-                this.savedTime = workoutTime;
-            }
-            else {
-                this.workoutTimer.cancel();
+            if(!isPaused){
+                cancelTimersInternal();
                 workoutTimer = createWorkoutTimer(workoutTime);
                 workoutTimer.start();
             }
+            updateNotification((int) Math.ceil(workoutTime / 1000.0));
             sendBroadcast(broadcast);
         }
 
         //If user is in the rest phase or rest phase is 0 go back to the previous workout phase
         else if (!isStarttimer) {
-            this.restTimer.cancel();
-            this.workoutTimer.cancel();
+            cancelTimersInternal();
             isWorkout = true;
             this.currentTitle = getResources().getString(R.string.workout_headline_workout);
             this.currentSet = (restTime == 0) ? currentSet - 1 : currentSet;
+            this.savedTime = workoutTime;
 
-            Intent broadcast = new Intent(COUNTDOWN_BROADCAST)
+            Intent broadcast = newCountdownBroadcast()
                     .putExtra("timer_title", currentTitle)
                     .putExtra("current_set", currentSet)
                     .putExtra("new_timer", workoutTime)
                     .putExtra("sets", sets);
 
-            if(isPaused){
-                this.savedTime = workoutTime;
-            }
-            else {
+            if(!isPaused){
                 workoutTimer = createWorkoutTimer(workoutTime);
                 workoutTimer.start();
             }
+            updateNotification((int) Math.ceil(workoutTime / 1000.0));
             sendBroadcast(broadcast);
         }
     }
@@ -683,12 +815,22 @@ public class TimerService extends Service {
         popupHandler.postDelayed(autoDismissPopupRunnable, POPUP_AUTO_DISMISS_MS);
     }
 
+    /**
+     * Dismisses ONLY the 10-second floating / heads-up phase-change popup while keeping the
+     * ongoing foreground service notification (NOTIFICATION_ID) alive in the swipe-down shade.
+     */
     private void dismissPhasePopup() {
         isPopupVisible = false;
         popupHandler.removeCallbacks(autoDismissPopupRunnable);
         if (overlayManager != null) {
             overlayManager.dismiss();
         }
+        if (notiManager != null) {
+            notiManager.cancel(POPUP_NOTIFICATION_ID);
+        }
+    }
+
+    private void stopOngoingNotificationAndForeground() {
         stopForegroundCompat();
         if (notiManager != null) {
             notiManager.cancel(NOTIFICATION_ID);
@@ -740,15 +882,42 @@ public class TimerService extends Service {
     }
 
     private String formatBannerText(int timeSeconds) {
-        int remainingSets = sets > 0 ? Math.max(1, sets - currentSet + 1) : 1;
-        boolean isDone = currentTitle.equals(getString(R.string.workout_headline_done));
-        return isDone ? currentTitle : "[" + remainingSets + "] - " + TimeFormatUtil.formatCompact(timeSeconds);
+        return TimeFormatUtil.formatPhaseBannerText(
+                currentTitle,
+                getString(R.string.workout_headline_done),
+                currentSet,
+                sets,
+                timeSeconds
+        );
+    }
+
+    private String formatNotificationSubText() {
+        boolean paused = isPaused && !isDonePhase();
+        return TimeFormatUtil.formatNotificationSubText(
+                currentWorkoutName,
+                currentTitle,
+                paused,
+                getString(R.string.workout_notification_pause)
+        );
     }
 
     private void triggerPhasePopup(int timeSeconds) {
         if (isAppInBackground && sets > 0) {
             schedulePopupAutoDismiss();
-            updateNotification(timeSeconds, true);
+            updatePhasePopup(timeSeconds, true);
+        }
+    }
+
+    private void handleWorkoutCompletedNotifications() {
+        stopOngoingNotificationAndForeground();
+        if (isAppInBackground && sets > 0) {
+            if (notiManager != null) {
+                Notification doneShadeNotif = buildNotification(0, false, true);
+                notiManager.notify(NOTIFICATION_ID, doneShadeNotif);
+            }
+            triggerPhasePopup(0);
+        } else {
+            dismissPhasePopup();
         }
     }
 
@@ -760,7 +929,7 @@ public class TimerService extends Service {
      * @return Notification
      */
     public Notification buildNotification(int time) {
-        return buildNotification(time, false);
+        return buildNotification(time, false, true);
     }
 
     public Notification buildNotification(int time, boolean alertFresh) {
@@ -768,24 +937,35 @@ public class TimerService extends Service {
     }
 
     public Notification buildNotification(int time, boolean alertFresh, boolean silentChannel) {
+        boolean isOngoingShade = silentChannel && isWorkoutActive && !isDonePhase();
+        return buildWorkoutNotification(time, alertFresh, silentChannel, isOngoingShade);
+    }
+
+    private Notification buildWorkoutNotification(int time, boolean alertFresh, boolean silentChannel, boolean ongoingShade) {
         Intent intent = new Intent(this, WorkoutActivity.class);
-        intent.setAction(Intent.ACTION_MAIN);
-        intent.addCategory(Intent.CATEGORY_LAUNCHER);
+        intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
 
-        PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent pendingIntent = PendingIntent.getActivity(
+                this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        Intent buttonIntent = new Intent(NOTIFICATION_BROADCAST);
-        PendingIntent buttonPendingIntent = PendingIntent.getBroadcast(this, 4, buttonIntent, PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        String pauseAction = ongoingShade ? NOTIFICATION_BROADCAST : NOTIFICATION_POPUP_PAUSE_BROADCAST;
+        int pauseRequestCode = ongoingShade ? 4 : 7;
+        Intent buttonIntent = new Intent(pauseAction).setPackage(getPackageName());
+        PendingIntent buttonPendingIntent = PendingIntent.getBroadcast(
+                this, pauseRequestCode, buttonIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        Intent closeIntent = new Intent(NOTIFICATION_CLOSE_BROADCAST);
-        PendingIntent closePendingIntent = PendingIntent.getBroadcast(this, 5, closeIntent, PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Intent closeIntent = new Intent(NOTIFICATION_CLOSE_BROADCAST).setPackage(getPackageName());
+        PendingIntent closePendingIntent = PendingIntent.getBroadcast(
+                this, 5, closeIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        Intent swipedIntent = new Intent(NOTIFICATION_SWIPED_BROADCAST);
-        PendingIntent swipedPendingIntent = PendingIntent.getBroadcast(this, 6, swipedIntent, PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Intent swipedIntent = new Intent(NOTIFICATION_SWIPED_BROADCAST).setPackage(getPackageName());
+        PendingIntent swipedPendingIntent = PendingIntent.getBroadcast(
+                this, 6, swipedIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         notiBuilder.setContentIntent(pendingIntent);
 
-        boolean isDone = currentTitle.equals(getString(R.string.workout_headline_done));
+        boolean isDone = isDonePhase();
         String bannerText = formatBannerText(time);
+        String subText = formatNotificationSubText();
 
         String message = "";
         message = currentTitle;
@@ -794,7 +974,7 @@ public class TimerService extends Service {
 
 //        RemoteViews notificationView = new RemoteViews(getPackageName(), R.layout.workout_notification);
 
-        boolean paused = (isPaused && !currentTitle.equals(getString(R.string.workout_headline_done)));
+        boolean paused = (isPaused && !isDone);
         int buttonID = paused ? R.drawable.ic_notification_play_24dp : R.drawable.ic_notification_pause_24dp;
 
 //        notificationView.setImageViewResource(R.id.notification_button, buttonID);
@@ -812,7 +992,9 @@ public class TimerService extends Service {
         notificationView.setTextViewText(R.id.notification_info, bannerText);
         notificationView.setImageViewResource(R.id.notification_button,
                 paused ? R.drawable.ic_play_dark_24dp : R.drawable.ic_pause_dark_24dp);
+        notificationView.setViewVisibility(R.id.notification_button, isDone ? View.GONE : View.VISIBLE);
         notificationView.setOnClickPendingIntent(R.id.notification_button, buttonPendingIntent);
+        notificationView.setViewVisibility(R.id.notification_close_btn, ongoingShade ? View.GONE : View.VISIBLE);
         notificationView.setOnClickPendingIntent(R.id.notification_close_btn, closePendingIntent);
 
         String channelId = silentChannel ? IntervalTimerApp.CHANNEL_ID : IntervalTimerApp.POPUP_CHANNEL_ID;
@@ -822,14 +1004,16 @@ public class TimerService extends Service {
                 .setColor(ContextCompat.getColor(this, bannerColorRes))
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(getString(R.string.app_name))
+                .setSubText(subText)
                 .setColorized(true)
                 .setPriority(priority)
                 .setCategory(NotificationCompat.CATEGORY_SERVICE)
-                .setOnlyAlertOnce(!alertFresh)
-                .setOngoing(false)
-                .setAutoCancel(true)
-                .setTimeoutAfter(POPUP_AUTO_DISMISS_MS)
-                .setDeleteIntent(swipedPendingIntent)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setShowWhen(false)
+                .setOnlyAlertOnce(ongoingShade || !alertFresh)
+                .setOngoing(ongoingShade)
+                .setAutoCancel(!ongoingShade)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .setContentText(bannerText)
                 //.setCustomContentView(notificationView)
                 //.setCustomBigContentView(notificationView)
@@ -838,6 +1022,11 @@ public class TimerService extends Service {
                 .setCustomBigContentView(notificationView)
                 .setCustomHeadsUpContentView(notificationView)
                 .setContentIntent(pendingIntent);
+
+        if (!ongoingShade && !silentChannel) {
+            builder.setTimeoutAfter(POPUP_AUTO_DISMISS_MS)
+                   .setDeleteIntent(swipedPendingIntent);
+        }
 
         return builder.build();
     }
@@ -848,27 +1037,43 @@ public class TimerService extends Service {
      * @param time The current timer value
      */
     private void updateNotification(int time) {
-        updateNotification(time, false);
+        updateOngoingNotification(time);
+        if (isAppInBackground && isPopupVisible) {
+            updatePhasePopup(time, false);
+        } else if (!isAppInBackground && isPopupVisible) {
+            dismissPhasePopup();
+        }
     }
 
-    private void updateNotification(int time, boolean alertFresh) {
-        if (isAppInBackground && isPopupVisible) {
-            boolean isDone = currentTitle.equals(getString(R.string.workout_headline_done));
-            boolean paused = (isPaused && !isDone);
-            if (overlayManager != null && PhasePopupOverlayManager.canDrawOverlays(this)) {
-                overlayManager.showOrUpdate(formatBannerText(time), resolveBannerDrawableRes(), paused);
-                Notification quietFg = buildNotification(time, false, true);
-                startForegroundCompat(quietFg);
-            } else {
-                if (alertFresh && notiManager != null) {
-                    stopForegroundCompat();
-                    notiManager.cancel(NOTIFICATION_ID);
-                }
-                Notification notification = buildNotification(time, alertFresh, false);
-                startForegroundCompat(notification);
+    private void updateOngoingNotification(int time) {
+        if (!isWorkoutActive || sets <= 0 || isDonePhase()) {
+            return;
+        }
+        Notification ongoingNotif = buildWorkoutNotification(time, false, true, true);
+        if (!isForegroundActive) {
+            startForegroundCompat(ongoingNotif);
+        } else if (notiManager != null) {
+            notiManager.notify(NOTIFICATION_ID, ongoingNotif);
+        }
+    }
+
+    private void updatePhasePopup(int time, boolean alertFresh) {
+        if (!isAppInBackground || !isPopupVisible) {
+            return;
+        }
+        boolean isDone = isDonePhase();
+        boolean paused = (isPaused && !isDone);
+        if (overlayManager != null && PhasePopupOverlayManager.canDrawOverlays(this)) {
+            if (notiManager != null) {
+                notiManager.cancel(POPUP_NOTIFICATION_ID);
             }
-        } else if (!isAppInBackground) {
-            dismissPhasePopup();
+            overlayManager.showOrUpdate(formatBannerText(time), resolveBannerDrawableRes(), paused);
+        } else if (notiManager != null) {
+            if (alertFresh) {
+                notiManager.cancel(POPUP_NOTIFICATION_ID);
+            }
+            Notification popupNotif = buildWorkoutNotification(time, alertFresh, false, false);
+            notiManager.notify(POPUP_NOTIFICATION_ID, popupNotif);
         }
     }
 
@@ -879,31 +1084,49 @@ public class TimerService extends Service {
      * @param isInBackground Sets global flag to determine whether the app is in the background
      */
     public void setIsAppInBackground(boolean isInBackground){
+        setIsAppInBackground(isInBackground, this.workoutSessionId);
+    }
+
+    public void setIsAppInBackground(boolean isInBackground, long sessionId) {
+        if (sessionId > 0 && sessionId != this.workoutSessionId) {
+            return;
+        }
         this.isAppInBackground = isInBackground;
+        popupHandler.removeCallbacks(backgroundEntryPopupRunnable);
         if (!isInBackground) {
             dismissPhasePopup();
+            if (isDonePhase() && notiManager != null) {
+                notiManager.cancel(NOTIFICATION_ID);
+            }
             return;
         }
 
+        // Keep ongoing foreground shade notification fresh immediately on background entry
+        if (isWorkoutActive && sets > 0 && !isDonePhase()) {
+            updateOngoingNotification((int) Math.ceil(savedTime / 1000.0));
+        }
+
         //Execute after short delay to prevent short notification popup if workoutActivity is closed
-        final Handler handler = new Handler();
-        handler.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                if (isAppInBackground && sets > 0 && !currentTitle.isEmpty()) {
-                    int time = currentTitle.equals(getString(R.string.workout_headline_done)) ? 0 : (int) Math.ceil(savedTime / 1000.0);
-                    triggerPhasePopup(time);
-                }
-            }
-        }, 700);
+        popupHandler.postDelayed(backgroundEntryPopupRunnable, 700);
     }
 
     /**
      * Cancel the notification when workout activity is destroyed
      */
     public void workoutClosed(){
+        workoutClosed(this.workoutSessionId);
+    }
+
+    public void workoutClosed(long sessionId) {
+        if (sessionId > 0 && sessionId != this.workoutSessionId) {
+            return;
+        }
+        popupHandler.removeCallbacks(backgroundEntryPopupRunnable);
         this.isAppInBackground = false;
         dismissPhasePopup();
+        if (!isWorkoutActive || isDonePhase()) {
+            stopOngoingNotificationAndForeground();
+        }
     }
 
     /**
@@ -912,24 +1135,24 @@ public class TimerService extends Service {
      * statistics
      */
     public void cleanTimerFinish() {
+        popupHandler.removeCallbacks(backgroundEntryPopupRunnable);
         this.isAppInBackground = false;
+        setWorkoutActiveState(false);
+        releaseWakeLock();
         dismissPhasePopup();
-        if (workoutTimer != null) {
-            this.workoutTimer.cancel();
-        }
-        if (restTimer != null) {
-            this.restTimer.cancel();
-        }
+        stopOngoingNotificationAndForeground();
+        cancelTimersInternal();
 
         saveStatistics();
         savedTime = 0;
+        sets = 0;
+        currentSet = 1;
+        currentWorkoutName = "";
         isPaused = false;
         isCancelAlert = false;
         isBlockPeriodization = false;
         isStarttimer = false;
         isWorkout = false;
-        isPaused = false;
-        isCancelAlert = false;
         currentTitle = getString(R.string.workout_headline_done);
     }
 
@@ -1067,5 +1290,23 @@ public class TimerService extends Service {
 
     public void setCurrentTitle(String title){
         this.currentTitle = title;
+        if (isDonePhase()) {
+            setWorkoutActiveState(false);
+            releaseWakeLock();
+            dismissPhasePopup();
+            stopOngoingNotificationAndForeground();
+        }
+    }
+
+    public long getWorkoutSessionId() {
+        return this.workoutSessionId;
+    }
+
+    public boolean isWorkoutActive() {
+        return this.isWorkoutActive;
+    }
+
+    public String getCurrentWorkoutName() {
+        return this.currentWorkoutName;
     }
 }

@@ -132,4 +132,64 @@ public final class TimeFormatUtil {
         }
         return total;
     }
+
+    /**
+     * Computes remaining sets (1-based inclusive of the currently active set).
+     */
+    public static int computeRemainingSets(int currentSet, int totalSets) {
+        if (totalSets <= 0) {
+            return 1;
+        }
+        int clampedCurrent = Math.max(1, currentSet);
+        return Math.max(1, totalSets - clampedCurrent + 1);
+    }
+
+    /**
+     * Formats the phase banner / notification timer text (e.g. "[16] - 00:35" or "DONE").
+     */
+    public static String formatPhaseBannerText(
+            String currentTitle,
+            String doneTitle,
+            int currentSet,
+            int totalSets,
+            int timeSeconds
+    ) {
+        if (doneTitle != null && doneTitle.equals(currentTitle)) {
+            return doneTitle;
+        }
+        int remainingSets = computeRemainingSets(currentSet, totalSets);
+        return "[" + remainingSets + "] - " + formatCompact(timeSeconds);
+    }
+
+    /**
+     * Formats the notification header subtext showing preset name, current phase, and pause state
+     * (e.g. "Large • WORK" or "Small • REST (Paused)").
+     */
+    public static String formatNotificationSubText(
+            String workoutName,
+            String phaseTitle,
+            boolean isPaused,
+            String pausedLabel
+    ) {
+        String safeName = workoutName != null ? workoutName.trim() : "";
+        String safePhase = phaseTitle != null ? phaseTitle.trim() : "";
+        StringBuilder sb = new StringBuilder();
+        if (!safeName.isEmpty()) {
+            sb.append(safeName);
+        }
+        if (!safePhase.isEmpty()) {
+            if (sb.length() > 0) {
+                sb.append(" • ");
+            }
+            sb.append(safePhase);
+        }
+        if (isPaused && pausedLabel != null && !pausedLabel.trim().isEmpty()) {
+            if (sb.length() > 0) {
+                sb.append(" (").append(pausedLabel.trim()).append(")");
+            } else {
+                sb.append(pausedLabel.trim());
+            }
+        }
+        return sb.toString();
+    }
 }

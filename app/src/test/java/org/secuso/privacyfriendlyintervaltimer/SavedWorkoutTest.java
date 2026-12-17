@@ -89,4 +89,21 @@ public class SavedWorkoutTest {
         assertEquals("10:40", withPrep.getFormattedTotalDuration());
         assertTrue(withPrep.toShareSummary().contains("START IN  00:05"));
     }
+
+    @Test
+    public void notificationFormatting_tracksRemainingSetsTimeAndPresetHeaderAcrossWorkouts() {
+        // First preset "Small" (11 sets, 35s work)
+        assertEquals(11, TimeFormatUtil.computeRemainingSets(1, 11));
+        assertEquals("[11] - 00:35", TimeFormatUtil.formatPhaseBannerText("WORK", "DONE", 1, 11, 35));
+        assertEquals("Small • WORK", TimeFormatUtil.formatNotificationSubText("Small", "WORK", false, "Pause"));
+        assertEquals("Small • REST (Pause)", TimeFormatUtil.formatNotificationSubText("Small", "REST", true, "Pause"));
+
+        // Second preset "Large" (16 sets, 35s work -> 33s remaining on set 1, then set 5, then DONE)
+        assertEquals(16, TimeFormatUtil.computeRemainingSets(1, 16));
+        assertEquals("[16] - 00:33", TimeFormatUtil.formatPhaseBannerText("WORK", "DONE", 1, 16, 33));
+        assertEquals("[12] - 00:25", TimeFormatUtil.formatPhaseBannerText("REST", "DONE", 5, 16, 25));
+        assertEquals("Large • WORK", TimeFormatUtil.formatNotificationSubText("Large", "WORK", false, "Pause"));
+        assertEquals("DONE", TimeFormatUtil.formatPhaseBannerText("DONE", "DONE", 16, 16, 0));
+        assertEquals("Large • DONE", TimeFormatUtil.formatNotificationSubText("Large", "DONE", false, "Pause"));
+    }
 }
